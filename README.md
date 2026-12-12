@@ -2,7 +2,8 @@
 
 A fast image viewer and layered editor for macOS. It opens instantly, leaves the Dock when its window closes,
 flips through a folder like Windows 11 Photos, converts and resizes in one dialog, and edits with layers like
-Paint.NET. It can also take screenshots: select a part of the screen, mark it up on the spot, copy or save.
+Paint.NET. It can also take screenshots: select a part of the screen, mark it up on the spot, copy or save,
+or record it as a video.
 And it picks colors from anywhere on the screen, under a magnifier. Videos and music play in players of their
 own that take any format: MKV, WebM, AVI and HEVC with either tag as readily as MP4, FLAC and Opus as MP3.
 
@@ -203,6 +204,16 @@ Releases are signed ad hoc, so macOS may ask for the Screen Recording permission
 Utilities that quit an app when its last window closes, such as DockDoor with that option on, do not take
 Pixix out of the menu bar: while screenshots or the color picker are on, Pixix turns their request down.
 
+### Recording the screen
+
+Select a part of the screen as for a screenshot and press the record button, the first one in the panel under
+the selection. The overlay goes and the live screen inside the frame is recorded, pointer and clicks included.
+The menu bar icon becomes a red Stop button; a click on it, or the screenshot shortcut, stops the recording. The
+video lands in the screenshots folder as `Screen Recording <date>.mp4` and opens in the video player, where
+`⇧⌘E` trims it or turns it into a GIF. **Settings › Screenshots › Screen Recording** chooses H.264 or HEVC, the
+sound of the Mac and the microphone, and whether clicks show. Markup cannot be recorded: a selection with
+markup on it says so instead.
+
 ## Color picker
 
 Off by default, and separate from screenshots: turn on **Settings › Color Picker › Pick colors from the screen
@@ -298,6 +309,7 @@ $APP --snapshot out.png photo.jpg                       # a picture of the viewe
 $APP --snapshot out.png --edit --demo meme photo.jpg    # a picture of the editor after a scripted scenario
 $APP --snapshot out.png --demo capture photo.jpg        # the screenshot overlay, with the picture standing in for the screen
 $APP --snapshot out.png --demo picker photo.jpg         # the color picker's magnifier, on the same stand-in
+$APP --snapshot out.png --demo capture-record photo.jpg # a recording of the stand-in, into a captured folder beside it
 $APP --snapshot out.png --demo video movie.mkv          # the video player, a few seconds into the file, silent
 $APP --snapshot out.png --demo audio song.flac          # the same for the audio player
 $APP --background                                       # with screenshots switched on: start in the menu bar, with no window

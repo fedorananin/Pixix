@@ -2,7 +2,7 @@
 
 An image viewer and editor for macOS. It views photos like Windows 11 Photos, converts in a couple of clicks, and edits with layers at the level of Paint.NET. Built by Fedor Ananin for his own machine, and published as open source at <https://github.com/fedorananin/Pixix> for anyone who wants it.
 
-Status: phases 0–5 are implemented, phase 6 partly, and phases 7 (screenshots), 8 (the color picker), 9 (the video player) and 10 (the audio player) except for what section 12 lists; section 9 has the details. Sections 1–8 describe the design as built.
+Status: phases 0–5 are implemented, phase 6 partly, and phases 7 (screenshots), 8 (the color picker), 9 (the video player), 10 (the audio player) and 11 (screen recording) except for what section 12 lists; section 9 has the details. Sections 1–8 describe the design as built.
 
 ## 1. Goals and non-goals
 
@@ -268,6 +268,8 @@ An option in Settings, off by default. The reference is Sleekshot.
 
 **Selection arithmetic** — a frame pulled by corners and edges, held to proportions, kept on the screen — is `FrameGeometry` in the engine, shared with the crop tool and covered by tests.
 
+**Recording the screen.** The overlay's selection doubles as the frame of a recording: the record button closes the overlay and `ScreenRecorder` records that rectangle of the live display with ScreenCaptureKit. `SCRecordingOutput` writes the MP4 itself, encoding H.264 or HEVC in hardware, so the app never holds a frame; the pointer, clicks (an option) and the Mac's sound and the microphone (options, off to begin with) go in too. Pixix's own windows are not left out, since a player or the editor may be what is being shown. While it records, the menu bar icon is a red Stop button with no menu, and the screenshot shortcut stops it as well; quitting stops it first and then quits, so the file is whole. The result goes into the screenshots folder and opens in the video player, from which Convert trims it or makes a GIF of it. Markup belongs to the frozen picture and cannot be drawn on a live recording, so a selection with markup says so instead of recording. The recording needs the same Screen Recording permission as screenshots; the microphone asks for its own. A scripted run never records: a stand-in writes the frozen picture as a video through AVFoundation, so everything around the capture is checked and the screen is not seen. Considered and left out for now: a whole window followed as it moves, a countdown, pausing, and the system's own picker (`SCContentSharingPicker`), whose interface is not ours.
+
 ### 8.8. Color picker
 
 An option in Settings, off by default and switched on separately from screenshots, with a global shortcut of its own (`⇧⌘1` until another is recorded).
@@ -327,6 +329,7 @@ Every phase ends with an app that can be used.
 | 8. Color picker | A second global shortcut, frozen-screen overlay with a magnifier, values in six notations, copy on click or a window with the values, the choice of notations | A color from anywhere on the screen is on the clipboard in two actions | Done. Checked by scripted scenarios on a picture standing in for the screen; not yet tried on a real one |
 | 9. Video player | Media libraries built from source, the player process, the window and its controls, folder browsing and the playlist, tracks and subtitles, saving a frame, recovery from a crash | MKV, WebM, AVI and HEVC with either tag play from a double click in Finder | Done. Checked by scripted scenarios with sound off; watching with sound and the feel of the controls are for a person to try |
 | 10. Audio player | The window with cover and tags, the playlist under it, Now Playing and the media keys, file types and the default app | A folder of FLAC plays from a double click, with the cover, and the keyboard's play key pauses it | Done. Checked by scripted scenarios with sound off; Now Playing and the media keys are off in such runs and are for a person to try |
+| 11. Screen recording | Record from the screenshot overlay's selection, a Stop button in the menu bar, sound and microphone as options, the result in the video player | A part of the screen is an MP4 in the screenshots folder in three clicks | Built. Checked by a scripted scenario with a stand-in recorder; the real screen has not been recorded by anyone yet |
 
 "Done" means built and checked by the unit tests and by scripted screenshots of the running app (see AGENTS.md). In 0.2.0 the viewer gained several windows, folders, file operations, a context menu, Live Text and the histogram, and the editor gained typing on the canvas, speech bubbles, badges, spotlights, shadows, Select Subject, Add Image Below and a straightened crop frame that shrinks to fit: a tilted frame is made smaller about its center until no corner is empty, unless it was pulled past the picture on purpose. Gesture feel — swipe thresholds, pinch, the hand on a real trackpad — has not been tried by a person yet.
 
@@ -355,7 +358,6 @@ Phases 0–2 remove the main pain. Phases 3–4 solve the meme task. Phase 5 is 
 
 ## 12. Not done
 
-- **Screen recording**, planned on ScreenCaptureKit, with the media libraries for anything it should be turned into.
 - **Converting several files at once,** and converting a file that is not playing, from Finder.
 - **The players in daily use:** watching and listening with sound, Now Playing and the media keys, picture-in-picture, HDR output (frames are 8-bit sRGB), resuming where a file was left, cue sheets.
 
@@ -364,7 +366,8 @@ Phases 0–2 remove the main pain. Phases 3–4 solve the meme task. Phase 5 is 
 - **Display P3 values** in the color picker. The pixel is held to sRGB before it is written down, so a color outside it reads as the nearest one inside.
 - **A history of picked colors,** and picking several in a row without pressing the shortcut again.
 - **Decorative arrow styles** for screenshots. The reference has seven (a pointing hand, a brushed arrow, an outlined one); Pixix has one. They need drawing code in `ObjectRenderer` and an optional style field in `ShapeContent`.
-- **Screen recording, a link to share a screenshot, scrolling capture, pinning a screenshot to the screen.** The first two are what the reference has beyond this; a link would need a server.
+- **A link to share a screenshot, scrolling capture, pinning a screenshot to the screen.** The first is what the reference has beyond this; a link would need a server.
+- **Recording the real screen** has been built against ScreenCaptureKit and checked only through the stand-in: the scripted runs may not record the screen. A first real recording, with sound and the microphone, is for the author to try; so are a window followed as it moves, a countdown and pausing.
 
 - **Batch conversion** of several selected files.
 - **Finder previews for `.pixix`** projects. They need a Quick Look extension, which is an app extension target and awkward to build without Xcode. The project folder contains `preview.png`.

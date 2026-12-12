@@ -53,6 +53,7 @@ final class CaptureAgent: NSObject, NSMenuDelegate, NSMenuItemValidation {
         guard !isRunning, !isUnattended else { return }
         isRunning = true
         installStatusItem()
+        ScreenRecorder.shared.onChange = { [weak self] in self?.updateStatusIcon() }
         applyHotKeys()
         closeObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: nil, queue: .main
@@ -83,6 +84,8 @@ final class CaptureAgent: NSObject, NSMenuDelegate, NSMenuItemValidation {
         isRunning = false
         session?.end()
         picker?.end()
+        // Its Stop button is about to go; the recording stops with it rather than run on with no way to end it.
+        ScreenRecorder.shared.stop()
         suspendHotKeys()
         if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
         statusItem = nil
@@ -148,10 +151,33 @@ final class CaptureAgent: NSObject, NSMenuDelegate, NSMenuItemValidation {
         updateStatusIcon()
     }
 
-    /// The camera while Pixix takes screenshots; the pipette when colors are all it is there for.
+    /// The camera while Pixix takes screenshots; the pipette when colors are all it is there for. While the
+    /// screen is being recorded the icon is a red Stop button that stops it at a click, without a menu.
     private func updateStatusIcon() {
-        let name = Settings.shared.capturesScreenshots ? "camera.viewfinder" : "eyedropper"
-        statusItem?.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Pixix")
+        guard let statusItem, let button = statusItem.button else { return }
+        if ScreenRecorder.shared.isRecording {
+            button.image = NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Stop Recording")
+            button.contentTintColor = .systemRed
+            button.toolTip = "Stop Recording"
+            statusItem.menu = nil
+            button.target = self
+            button.action = #selector(stopRecording(_:))
+        } else {
+            let name = Settings.shared.capturesScreenshots ? "camera.viewfinder" : "eyedropper"
+            button.image = NSImage(systemSymbolName: name, accessibilityDescription: "Pixix")
+            button.contentTintColor = nil
+            button.toolTip = "Pixix"
+            button.action = nil
+            if statusItem.menu == nil {
+                let menu = NSMenu()
+                menu.delegate = self
+                statusItem.menu = menu
+            }
+        }
+    }
+
+    @objc func stopRecording(_ sender: Any?) {
+        ScreenRecorder.shared.stop()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -197,6 +223,8 @@ final class CaptureAgent: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     @objc func takeScreenshot(_ sender: Any?) {
         guard Settings.shared.capturesScreenshots else { return }
+        // The same shortcut that started a recording, from the overlay, stops it.
+        if ScreenRecorder.shared.isRecording { return ScreenRecorder.shared.stop() }
         freezeScreen(sender) { [weak self] in self?.beginSession(shots: $0) }
     }
 

@@ -145,6 +145,30 @@ final class Settings {
         set { defaults.set(newValue.rawValue, forKey: "captureFormat") }
     }
 
+    /// How the screen is recorded.
+    var recordingOptions: RecordingOptions {
+        get {
+            var options = RecordingOptions()
+            options.format = RecordingOptions.Format(rawValue: defaults.string(forKey: "recordingFormat") ?? "") ?? .mp4H264
+            options.recordsSound = defaults.bool(forKey: "recordsSound")
+            options.recordsMicrophone = defaults.bool(forKey: "recordsMicrophone")
+            options.showsClicks = defaults.object(forKey: "recordingShowsClicks") as? Bool ?? true
+            return options
+        }
+        set {
+            defaults.set(newValue.format.rawValue, forKey: "recordingFormat")
+            defaults.set(newValue.recordsSound, forKey: "recordsSound")
+            defaults.set(newValue.recordsMicrophone, forKey: "recordsMicrophone")
+            defaults.set(newValue.showsClicks, forKey: "recordingShowsClicks")
+        }
+    }
+
+    /// A finished recording opens in the video player.
+    var opensRecordings: Bool {
+        get { defaults.object(forKey: "opensRecordings") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "opensRecordings") }
+    }
+
     /// The proportions the selection is held to, as "16:9". Nil leaves it free.
     var captureAspect: String? {
         get { defaults.string(forKey: "captureAspect") }

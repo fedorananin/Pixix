@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CoreImage
 import IOSurface
 import PixixCodec
@@ -98,6 +99,9 @@ extension ViewerWindowController {
             return
         case "capture-save":
             runCaptureSaveScript(done: done)
+            return
+        case "capture-record":
+            runCaptureRecordScript(done: done)
             return
         case "rotate-undo":
             runRotateUndoScript(done: done)
@@ -378,6 +382,57 @@ extension ViewerWindowController {
             let info = (try? ImageSource(url: target))?.properties() ?? [:]
             print("saved: \(target.lastPathComponent), \(info[kCGImagePropertyPixelWidth] ?? "?")×\(info[kCGImagePropertyPixelHeight] ?? "?") px at \(info[kCGImagePropertyDPIWidth] ?? "?") dpi")
             done()
+        }
+    }
+
+    /// Selects a part of the picture and presses Record, as on the screen, then stops the recording a second
+    /// later. The stand-in recorder writes the frozen picture as a video into a `captured` folder beside the
+    /// picture; the screen itself is never recorded. Before that, a selection with markup must be refused.
+    private func runCaptureRecordScript(done: @escaping @MainActor () -> Void) {
+        guard let url = currentURL, let (screen, size) = beginScriptedCapture() else { return done() }
+        let folder = url.deletingLastPathComponent().appendingPathComponent("captured", isDirectory: true)
+        func event(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(
+                with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1
+            )!
+        }
+        func drag(_ from: CGPoint, _ to: CGPoint) {
+            screen.toolMouseDown(at: from, event: event(.leftMouseDown))
+            screen.toolMouseDragged(to: to, event: event(.leftMouseDragged))
+            screen.toolMouseUp(at: to, event: event(.leftMouseUp))
+        }
+        drag(CGPoint(x: size.width * 0.2, y: size.height * 0.2), CGPoint(x: size.width * 0.61, y: size.height * 0.53))
+        print("selection: \(screen.selection.map { "\(Int($0.width))×\(Int($0.height)) px" } ?? "none")")
+        // An arrow on the selection: Record must say no and leave the overlay up.
+        screen.choose(.arrow, in: .arrow)
+        drag(CGPoint(x: size.width * 0.3, y: size.height * 0.3), CGPoint(x: size.width * 0.5, y: size.height * 0.45))
+        screen.record(into: folder)
+        print("with markup: \(CaptureAgent.shared.session == nil ? "recorded" : "refused, overlay still up"), recording \(ScreenRecorder.shared.isRecording)")
+        screen.undo()
+        screen.record(into: folder)
+        wait(for: { ScreenRecorder.shared.isRecording }) {
+            print("recording: \(ScreenRecorder.shared.isRecording), overlay \(CaptureAgent.shared.session == nil ? "gone" : "still up")")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                ScreenRecorder.shared.stop { result in
+                    switch result {
+                    case let .success(file):
+                        let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                        print("recorded: \(file.lastPathComponent.hasPrefix("Screen Recording ") ? "Screen Recording <date>.mp4" : file.lastPathComponent), \(bytes / 1024) KB, still recording: \(ScreenRecorder.shared.isRecording)")
+                        Task {
+                            let asset = AVURLAsset(url: file)
+                            let seconds = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 0
+                            let track = try? await asset.loadTracks(withMediaType: .video).first
+                            let frame = try? await track?.load(.naturalSize)
+                            print(String(format: "duration %.1f s, frame %@", seconds, frame.map { "\(Int($0.width))×\(Int($0.height))" } ?? "none"))
+                            done()
+                        }
+                    case let .failure(error):
+                        print("recording failed: \(error.localizedDescription)")
+                        done()
+                    }
+                }
+            }
         }
     }
 

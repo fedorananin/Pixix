@@ -132,6 +132,8 @@
 			</dict>
 		</dict>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Pixix records the microphone with the screen when you switch that on in Settings.</string>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>

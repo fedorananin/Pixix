@@ -108,6 +108,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let asker = Self.quitRequester
         trace("asked to quit by \(asker.map { "pid \($0)" } ?? "the app itself")")
         if CaptureAgent.shared.declinesQuit(askedBy: asker.flatMap(NSRunningApplication.init(processIdentifier:))) { return .terminateCancel }
+        // A recording is finished first, so that its file is whole, and then the quit goes on.
+        if ScreenRecorder.shared.isRecording {
+            ScreenRecorder.shared.stop { _ in NSApp.terminate(nil) }
+            return .terminateCancel
+        }
         // Nobody is there to answer in a diagnostic run, and its edits are throwaway.
         if launchOptions.isUnattended { return .terminateNow }
         let unsaved = controllers.filter { $0.editor?.hasUnsavedWork == true }

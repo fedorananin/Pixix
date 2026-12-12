@@ -859,6 +859,36 @@ final class CaptureScreenController: NSObject, CanvasToolHandler, CanvasViewDele
         }
     }
 
+    /// Records the live screen inside the selection, from the moment the overlay is gone. Markup belongs to the
+    /// frozen picture and cannot be recorded, so a selection with markup is not recorded until it is undone.
+    /// A scripted run records the frozen picture into `folder` instead.
+    func record(into folder: URL? = nil) {
+        guard let selection else { return }
+        guard !hasMarkup else {
+            showToast("Markup cannot be recorded. Undo it first, or copy the screenshot.")
+            return
+        }
+        let shot = shot, unattended = session.isUnattended
+        let folder = folder ?? Settings.shared.captureFolder
+        session.end()
+        Task {
+            // The overlay takes a moment to leave the screen; without the wait the recording would open on it.
+            if !unattended { try? await Task.sleep(for: .milliseconds(250)) }
+            do {
+                try await ScreenRecorder.shared.start(
+                    shot: shot, selection: selection, folder: folder, options: Settings.shared.recordingOptions, unattended: unattended
+                )
+            } catch {
+                guard !unattended else { return print("recording failed: \(error.localizedDescription)") }
+                let alert = NSAlert(error: error)
+                alert.messageText = "The screen could not be recorded"
+                alert.informativeText = error.localizedDescription
+                NSApp.activate()
+                alert.runModal()
+            }
+        }
+    }
+
     /// Recognizes the text in the selection and copies it.
     func copyText() {
         guard !model.isBusy, let image = renderedImage(withMarkup: false) else { return }

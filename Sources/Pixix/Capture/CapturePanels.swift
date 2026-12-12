@@ -245,6 +245,7 @@ struct CaptureActionsView: View {
                     .fixedSize()
                     .padding(.horizontal, 8)
             }
+            button("record.circle", "Record the Screen in This Frame") { screen.record() }
             button("square.and.pencil", "Open in the Editor (⌘E)") { screen.openInEditor() }
             button("text.viewfinder", "Copy the Text (⇧⌘C)", isEnabled: !model.isBusy) { screen.copyText() }
             button("square.and.arrow.down", "Save to \(screen.saveFolderName) (⌘S) · Save As (⇧⌘S)") { screen.save() }

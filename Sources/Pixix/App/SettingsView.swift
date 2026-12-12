@@ -173,6 +173,26 @@ final class SettingsModel {
         didSet { Settings.shared.captureFolder = captureFolder }
     }
 
+    var recordingFormat = Settings.shared.recordingOptions.format {
+        didSet { Settings.shared.recordingOptions.format = recordingFormat }
+    }
+
+    var recordsSound = Settings.shared.recordingOptions.recordsSound {
+        didSet { Settings.shared.recordingOptions.recordsSound = recordsSound }
+    }
+
+    var recordsMicrophone = Settings.shared.recordingOptions.recordsMicrophone {
+        didSet { Settings.shared.recordingOptions.recordsMicrophone = recordsMicrophone }
+    }
+
+    var recordingShowsClicks = Settings.shared.recordingOptions.showsClicks {
+        didSet { Settings.shared.recordingOptions.showsClicks = recordingShowsClicks }
+    }
+
+    var opensRecordings = Settings.shared.opensRecordings {
+        didSet { Settings.shared.opensRecordings = opensRecordings }
+    }
+
     var captureFormat = Settings.shared.captureFormat {
         didSet { Settings.shared.captureFormat = captureFormat }
     }
@@ -365,7 +385,19 @@ struct SettingsView: View {
                 }
             }
         }
-        if model.showsScreenshotOptions { menuBar }
+        if model.showsScreenshotOptions {
+            Section("Screen Recording") {
+                note("Select a part of the screen, then press the record button beside it. The menu bar icon turns into a Stop button; the screenshot shortcut stops the recording too.")
+                Picker("Format", selection: $model.recordingFormat) {
+                    ForEach(RecordingOptions.Format.allCases) { Text($0.title).tag($0) }
+                }
+                Toggle("Record the sound of the Mac", isOn: $model.recordsSound)
+                Toggle("Record the microphone", isOn: $model.recordsMicrophone)
+                Toggle("Show clicks", isOn: $model.recordingShowsClicks)
+                Toggle("Open the recording when it stops", isOn: $model.opensRecordings)
+            }
+            menuBar
+        }
     }
 
     @ViewBuilder private var colors: some View {

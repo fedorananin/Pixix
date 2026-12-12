@@ -8,6 +8,8 @@ struct ScreenShot {
     let image: CGImage
     /// The windows that were on this display, front to back, in image pixels with a top-left origin.
     var windows: [CGRect] = []
+    /// The display itself, for recording it. Nil for a picture from a file standing in for the screen.
+    var displayID: CGDirectDisplayID?
 
     /// Image pixels per point.
     var scale: CGFloat { CGFloat(image.width) / max(frame.width, 1) }
@@ -58,10 +60,11 @@ enum ScreenGrabber {
             /// The display in Core Graphics' global coordinates: points, counted from the top of the main display.
             let bounds: CGRect
             let scale: CGFloat
+            let id: CGDirectDisplayID
         }
         let targets = NSScreen.screens.compactMap { screen -> Target? in
             guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
-            return Target(frame: screen.frame, bounds: CGDisplayBounds(number.uint32Value), scale: screen.backingScaleFactor)
+            return Target(frame: screen.frame, bounds: CGDisplayBounds(number.uint32Value), scale: screen.backingScaleFactor, id: number.uint32Value)
         }
         let windows = windowFrames()
         let images = try await withThrowingTaskGroup(of: (Int, CGImage).self) { group in
@@ -75,6 +78,7 @@ enum ScreenGrabber {
         return targets.enumerated().compactMap { index, target in
             guard let image = images[index] else { return nil }
             var shot = ScreenShot(frame: target.frame, image: image)
+            shot.displayID = target.id
             let scale = shot.scale
             let pixels = CGRect(x: 0, y: 0, width: image.width, height: image.height)
             shot.windows = windows.compactMap { window in
