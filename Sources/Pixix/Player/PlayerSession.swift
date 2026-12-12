@@ -261,6 +261,14 @@ final class PlayerSession {
     }
 
     /// The frame on screen, as an image; for snapshots of the window.
+    /// A tag by any of its names, which differ between formats and in case.
+    func tag(_ names: String...) -> String? {
+        for name in names {
+            if let value = metadata.first(where: { $0.key.lowercased() == name })?.value, !value.isEmpty { return value }
+        }
+        return nil
+    }
+
     func currentFrame() -> CGImage? {
         guard let surface = FrameRouter.shared.currentSurface(player: id) else { return nil }
         // Pixel values as they are: no working space, so nothing is converted on the way.

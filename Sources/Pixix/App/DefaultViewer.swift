@@ -31,7 +31,10 @@ enum DefaultViewer {
     /// The types a player takes, as macOS knows them on this Mac. An extension no app has declared has only a
     /// made-up type, which cannot be given an app, and is left out.
     static func contentTypes(for kind: MediaKind) -> [UTType] {
-        let types = kind.extensions.compactMap { UTType(filenameExtension: $0) }.filter { !$0.isDynamic && !ReadableTypes.typeIdentifiers.contains($0.identifier) }
+        let types = kind.extensions.compactMap { UTType(filenameExtension: $0) }.filter {
+            // Some extensions belong to something else on a Mac: .spx is a System Information report.
+            !$0.isDynamic && $0.conforms(to: .audiovisualContent) && !ReadableTypes.typeIdentifiers.contains($0.identifier)
+        }
         return Array(Set(types)).sorted { $0.identifier < $1.identifier }
     }
 

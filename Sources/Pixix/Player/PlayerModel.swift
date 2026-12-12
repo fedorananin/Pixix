@@ -125,6 +125,17 @@ final class PlayerModel {
     }
 
     /// True when Next and Previous have somewhere to go.
+    /// What is playing: its title tag, or else its file name without the extension.
+    var title: String {
+        if let title = session.tag("title") { return title }
+        guard let file = current else { return "Nothing playing" }
+        // Without a title tag mpv's media title is the file name; a stream or a disc has a name of its own.
+        if let name = session.mediaTitle, !name.isEmpty, name != file.lastPathComponent { return name }
+        return file.deletingPathExtension().lastPathComponent
+    }
+
+    var artist: String? { session.tag("artist", "album_artist", "albumartist", "performer") }
+
     var canStep: Bool { queue.isPlaylist || folderFiles.count > 1 }
 
     private func refreshFolder(for url: URL) async {

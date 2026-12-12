@@ -143,6 +143,17 @@ private func files(_ names: String...) -> [URL] {
     }
 }
 
+@Suite struct AudioCodecNameTests {
+    @Test func namesReadAsWritten() {
+        #expect(audioCodecName("flac") == "FLAC")
+        #expect(audioCodecName("pcm_s16le") == "PCM 16-bit")
+        #expect(audioCodecName("pcm_s24be") == "PCM 24-bit")
+        #expect(audioCodecName("pcm_f32le") == "PCM 32-bit float")
+        #expect(audioCodecName("pcm_u8") == "PCM 8-bit")
+        #expect(audioCodecName("pcm_mulaw") == "PCM")
+    }
+}
+
 @Suite struct PlayerEventTests {
     @Test func eventsSurviveTheTripAsJSON() {
         let events: [PlayerEvent] = [

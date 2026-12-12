@@ -3,8 +3,8 @@
 A fast image viewer and layered editor for macOS. It opens instantly, leaves the Dock when its window closes,
 flips through a folder like Windows 11 Photos, converts and resizes in one dialog, and edits with layers like
 Paint.NET. It can also take screenshots: select a part of the screen, mark it up on the spot, copy or save.
-And it picks colors from anywhere on the screen, under a magnifier. Videos play in a player of their own that
-takes any format: MKV, WebM, AVI and HEVC with either tag as readily as MP4.
+And it picks colors from anywhere on the screen, under a magnifier. Videos and music play in players of their
+own that take any format: MKV, WebM, AVI and HEVC with either tag as readily as MP4, FLAC and Opus as MP3.
 
 ![Pixix showing a picture](docs/screenshots/viewer.jpg)
 
@@ -102,6 +102,20 @@ repeats all, repeats one, or shuffles. A plain drop on the window plays what was
 The player runs in a process of its own, `PixixPlayer`. A video that crashes the decoder takes only that process
 down; Pixix starts it again and the editor and the picture windows never notice. **Settings › Default App › Open
 Videos with Pixix** makes Pixix the app for video files.
+
+## Playing music
+
+Music plays in a small window of its own: the cover, the title, artist and album from the tags, the format, and
+the controls. The cover is the picture inside the file, or a `cover.jpg` or `folder.jpg` beside it. It plays MP3,
+AAC, ALAC, FLAC, WAV, AIFF, Opus, Vorbis, WMA, Monkey's Audio, WavPack, DSD and the rest of what FFmpeg reads.
+
+The keys are those of the video player, and the playlist works the same way: opening a song plays that song,
+Next and Previous step through its folder, and songs put in the playlist (`⌥⌘P` unfolds it under the controls)
+play one after another, repeated or shuffled. Opening several songs at once, or a folder of them, puts
+them in the playlist.
+
+Pixix shows in Control Center as playing, and the media keys and headphone buttons play, pause and skip.
+**Settings › Default App › Open Music with Pixix** makes Pixix the app for audio files.
 
 ## Saving and converting
 
@@ -277,6 +291,7 @@ $APP --snapshot out.png --edit --demo meme photo.jpg    # a picture of the edito
 $APP --snapshot out.png --demo capture photo.jpg        # the screenshot overlay, with the picture standing in for the screen
 $APP --snapshot out.png --demo picker photo.jpg         # the color picker's magnifier, on the same stand-in
 $APP --snapshot out.png --demo video movie.mkv          # the video player, a few seconds into the file, silent
+$APP --snapshot out.png --demo audio song.flac          # the same for the audio player
 $APP --background                                       # with screenshots switched on: start in the menu bar, with no window
 $APP --snapshot out.png --memory photo.jpg              # also print how much memory the app holds by then
 ```

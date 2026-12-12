@@ -238,8 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         if ReadableTypes.isReadable(url) { return nil }
-        guard let kind = MediaKind(url: url), PlayerWindowController.supports(kind) else { return nil }
-        return kind
+        return MediaKind(url: url)
     }
 
     /// Plays files in the player of their kind, which is made if there is none.
@@ -360,7 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate()
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image, ProjectFile.contentType]
-            + MediaKind.allCases.filter(PlayerWindowController.supports).flatMap(MediaTypes.contentTypes(for:))
+            + MediaKind.allCases.flatMap(MediaTypes.contentTypes(for:))
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
         panel.treatsFilePackagesAsDirectories = false

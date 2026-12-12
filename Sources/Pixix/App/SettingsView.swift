@@ -320,6 +320,7 @@ struct SettingsView: View {
             HStack {
                 Button("Open Images with Pixix") { model.makeDefaultViewer() }
                 Button("Open Videos with Pixix") { model.makeDefaultPlayer(.video) }
+                Button("Open Music with Pixix") { model.makeDefaultPlayer(.audio) }
             }
             HStack {
                 Button("Restore Previous Apps") { model.restoreDefaultViewers() }

@@ -37,6 +37,10 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, PlayerWindow
             guard let self else { return }
             if let failure = await session.start() { showFailure(failure) }
         }
+        observe { [weak self] in
+            guard let self else { return }
+            NowPlaying.shared.update(from: self)
+        }
     }
 
     @available(*, unavailable)
@@ -47,10 +51,11 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, PlayerWindow
     }
 
     /// The kinds that have a player in this version.
-    static func supports(_ kind: MediaKind) -> Bool { kind == .video }
-
     static func make(_ kind: MediaKind) -> PlayerWindowController {
-        VideoPlayerWindowController()
+        switch kind {
+        case .video: VideoPlayerWindowController()
+        case .audio: AudioPlayerWindowController()
+        }
     }
 
     /// A picture of the window, for a snapshot run.
@@ -99,6 +104,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, PlayerWindow
 
     func windowWillClose(_ notification: Notification) {
         observing = false
+        NowPlaying.shared.release(self)
         session.close()
         onClose?(self)
     }

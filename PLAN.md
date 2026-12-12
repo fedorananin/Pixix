@@ -2,7 +2,7 @@
 
 An image viewer and editor for macOS. It views photos like Windows 11 Photos, converts in a couple of clicks, and edits with layers at the level of Paint.NET. Built by Fedor Ananin for his own machine, and published as open source at <https://github.com/fedorananin/Pixix> for anyone who wants it.
 
-Status: phases 0–5 are implemented, phase 6 partly, and phases 7 (screenshots), 8 (the color picker) and 9 (the video player) except for what section 12 lists; section 9 has the details. Sections 1–8 describe the design as built.
+Status: phases 0–5 are implemented, phase 6 partly, and phases 7 (screenshots), 8 (the color picker), 9 (the video player) and 10 (the audio player) except for what section 12 lists; section 9 has the details. Sections 1–8 describe the design as built.
 
 ## 1. Goals and non-goals
 
@@ -291,6 +291,16 @@ An option in Settings, off by default and switched on separately from screenshot
 
 **The window** is sized to the video, at most 85% of the screen, black, with the title bar over the picture. The controls float over the bottom and go away after two and a half seconds of playing with the pointer still. A click pauses; a double click is full screen, so the single click waits out the double-click interval. The mouse wheel is the volume and a sideways trackpad swipe seeks. Keys are read by key code in the window, not as menu shortcuts, so they work with any keyboard layout and do not swallow typing. Volume, repeat and shuffle are remembered.
 
+### 8.10. Audio player
+
+**A window for music, not a video window without a picture.** It is small: the cover on the left, the title, artist, album and year from the tags beside it, the format (codec, sample rate, channels) under them, then the seek bar, the buttons and the volume. The playlist unfolds under the controls and folds the window back up when hidden. Without a title tag the file name stands in, without its extension.
+
+**The cover** is what mpv shows for an audio file: the picture embedded in it or, failing that, a `cover.jpg`, `folder.jpg` and the like beside it, as a one-frame video. It reaches the window through the same IOSurfaces as a film. mpv is given a surface of the picture's proportions, large enough to cover the square, and the layer crops it.
+
+**Now Playing and the media keys.** The player that last started playing takes Control Center's Now Playing and the remote commands — play, pause, next, previous, a position — from `MPRemoteCommandCenter`, with the title, artist, album, cover and time; it gives them up when its window closes. The time is sent again only after a seek, since macOS moves it along by itself. Linking MediaPlayer made no difference to the cold start of the picture viewer (twelve interleaved launches of each build). The video player takes part as well, without a cover.
+
+**One player per kind, the same rules.** The keys, Next and Previous through the folder, the playlist with repeat and shuffle, the separate process and starting again after a crash are the video player's, shared in `PlayerWindowController`, `PlayerModel` and `PlayQueue`. A song never goes into a video playlist, nor a video into a song's.
+
 ## 9. Phases
 
 Every phase ends with an app that can be used.
@@ -305,9 +315,9 @@ Every phase ends with an app that can be used.
 | 5. Raster editor | Selections, brushes, fill, gradient, clone stamp, blend modes, history panel, adjustment and effect menus | The first tier of 8.4 is covered, then the second | Done, except the items in section 12 |
 | 6. Polish | Settings, thumbnail strip, slideshow, batch conversion, printing, `.pixix` previews in Finder, images above 100 MP | — | Settings, thumbnail strip, slideshow and printing done; the rest is not |
 | 7. Screenshots | Global shortcut, menu bar icon, frozen-screen overlay, selection with size and proportions, markup in place, copy, save, text recognition, hand-off to the editor | A part of the screen is on the clipboard, marked up, without a window opening | Done. Checked by scripted scenarios on a picture standing in for the screen, and used by the author on a real one; section 12 lists what nobody has tried |
-
 | 8. Color picker | A second global shortcut, frozen-screen overlay with a magnifier, values in six notations, copy on click or a window with the values, the choice of notations | A color from anywhere on the screen is on the clipboard in two actions | Done. Checked by scripted scenarios on a picture standing in for the screen; not yet tried on a real one |
 | 9. Video player | Media libraries built from source, the player process, the window and its controls, folder browsing and the playlist, tracks and subtitles, saving a frame, recovery from a crash | MKV, WebM, AVI and HEVC with either tag play from a double click in Finder | Done. Checked by scripted scenarios with sound off; watching with sound and the feel of the controls are for a person to try |
+| 10. Audio player | The window with cover and tags, the playlist under it, Now Playing and the media keys, file types and the default app | A folder of FLAC plays from a double click, with the cover, and the keyboard's play key pauses it | Done. Checked by scripted scenarios with sound off; Now Playing and the media keys are off in such runs and are for a person to try |
 
 "Done" means built and checked by the unit tests and by scripted screenshots of the running app (see AGENTS.md). In 0.2.0 the viewer gained several windows, folders, file operations, a context menu, Live Text and the histogram, and the editor gained typing on the canvas, speech bubbles, badges, spotlights, shadows, Select Subject, Add Image Below and a straightened crop frame that shrinks to fit: a tilted frame is made smaller about its center until no corner is empty, unless it was pulled past the picture on purpose. Gesture feel — swipe thresholds, pinch, the hand on a real trackpad — has not been tried by a person yet.
 
@@ -336,8 +346,8 @@ Phases 0–2 remove the main pain. Phases 3–4 solve the meme task. Phase 5 is 
 
 ## 12. Not done
 
-- **The audio player, converting video and audio, and screen recording**, all planned on the same media libraries.
-- **The video player in daily use:** watching with sound, picture-in-picture, Now Playing and the media keys, HDR output (frames are 8-bit sRGB), resuming where a file was left.
+- **Converting video and audio, and screen recording**, both planned on the same media libraries.
+- **The players in daily use:** watching and listening with sound, Now Playing and the media keys, picture-in-picture, HDR output (frames are 8-bit sRGB), resuming where a file was left, cue sheets.
 
 - **Trying the rest of screenshots on a real screen.** The scripted scenarios run the overlay on a picture from a file, and the author has taken screenshots with the shortcut on a single display. Not tried by anyone: the overlay over full-screen apps and on a second display, typing through an input method, the menu bar coming back when a window opens from the menu bar state, and the launch at login.
 - **Trying the color picker on a real screen.** The scripted scenarios move the magnifier over a picture from a file and check the values, including on a Display P3 picture. Not tried by anyone: the pointer's shape over the overlay, the arrow keys taking the pointer along, a second display, and the floating window over a full-screen app.

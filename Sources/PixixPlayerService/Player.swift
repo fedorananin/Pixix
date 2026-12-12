@@ -198,6 +198,10 @@ final class Player: @unchecked Sendable {
                 }
             case MPV_EVENT_FILE_LOADED:
                 send(.fileLoaded)
+            case MPV_EVENT_PLAYBACK_RESTART:
+                // Going from one file to the next, mpv reports the audio format as gone and, when the next file's
+                // is the same, never reports it again. It is read afresh once playback is under way.
+                sendCurrent("audio-params")
             case MPV_EVENT_END_FILE:
                 guard let data = event.pointee.data else { break }
                 let end = data.assumingMemoryBound(to: mpv_event_end_file.self).pointee
@@ -220,6 +224,15 @@ final class Player: @unchecked Sendable {
             }
         }
         flushTime()
+    }
+
+    private func sendCurrent(_ name: String) {
+        guard let mpv else { return }
+        var node = mpv_node()
+        guard mpvAPI.get_property(mpv, name, MPV_FORMAT_NODE, &node) >= 0 else { return }
+        defer { mpvAPI.free_node_contents(&node) }
+        let value = Self.value(of: node)
+        if value != .none { send(.property(name, value)) }
     }
 
     private func flushTime() {

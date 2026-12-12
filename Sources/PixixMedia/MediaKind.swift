@@ -16,9 +16,8 @@ public enum MediaKind: String, Sendable, CaseIterable {
 
     public static let audioExtensions: Set<String> = [
         "mp3", "mp2", "m4a", "m4b", "aac", "adts", "flac", "wav", "wave", "aif", "aiff", "aifc", "caf", "ogg",
-        "oga", "opus", "spx", "wma", "ape", "wv", "mka", "weba", "ac3", "eac3", "ec3", "dts", "dtshd", "mlp",
-        "thd", "tta", "tak", "mpc", "amr", "awb", "au", "snd", "alac", "w64", "rf64", "dsf", "dff", "xm", "mod",
-        "s3m", "it", "voc", "gsm", "ra",
+        "oga", "opus", "wma", "ape", "wv", "mka", "weba", "ac3", "eac3", "ec3", "dts", "dtshd", "mlp", "thd",
+        "tta", "tak", "mpc", "amr", "awb", "au", "snd", "alac", "w64", "rf64", "dsf", "dff", "voc", "gsm", "ra",
     ]
 
     /// The kind of file this is, or nil for anything the players do not take.
@@ -41,6 +40,15 @@ public enum MediaKind: String, Sendable, CaseIterable {
     }
 
     public func matches(_ url: URL) -> Bool { MediaKind(url: url) == self }
+}
+
+/// FFmpeg's name for an audio codec, as a person would say it: `pcm_s24le` is "PCM 24-bit", `flac` is "FLAC".
+public func audioCodecName(_ codec: String) -> String {
+    guard codec.hasPrefix("pcm_") else { return codec.uppercased() }
+    let sample = codec.dropFirst(4)
+    let bits = sample.drop { !$0.isNumber }.prefix { $0.isNumber }
+    guard !bits.isEmpty else { return "PCM" }
+    return sample.first == "f" ? "PCM \(bits)-bit float" : "PCM \(bits)-bit"
 }
 
 /// Times as players write them: 0:07, 3:25, 1:02:03.
