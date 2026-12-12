@@ -19,7 +19,8 @@ jobs:
     name: Test and build
     # The macOS 27 image: the same compiler and SDK the app is developed with.
     runs-on: xcode-27
-    timeout-minutes: 30
+    # Building the media libraries from source takes about a quarter of an hour; with the cache, a few minutes.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -29,6 +30,16 @@ jobs:
           swift --version
           # Build output goes outside the checkout, as it does on a developer machine.
           echo "PIXIX_CACHE=$RUNNER_TEMP/pixix" >> "$GITHUB_ENV"
+
+      - name: Restore the media libraries
+        # FFmpeg and libmpv are rebuilt only when their recipe changes.
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/pixix/media
+          key: media-${{ runner.os }}-${{ hashFiles('Scripts/build-media.sh') }}
+
+      - name: Build the media libraries
+        run: Scripts/build-media.sh
 
       - name: Test
         run: swift test --scratch-path "$PIXIX_CACHE/build"
@@ -43,6 +54,7 @@ jobs:
           app="$PIXIX_CACHE/dist/Pixix.app"
           codesign --verify --strict --verbose=2 "$app"
           "$app/Contents/MacOS/Pixix" --version
+          "$app/Contents/Helpers/ffmpeg" -hide_banner -version | head -1
           # A real launch: open a picture, wait for the first frame, quit.
           swift Scripts/make-sample.swift "$RUNNER_TEMP/sample.jpg"
           "$app/Contents/MacOS/Pixix" --timing --quit "$RUNNER_TEMP/sample.jpg"

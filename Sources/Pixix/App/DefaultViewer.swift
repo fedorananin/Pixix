@@ -1,6 +1,7 @@
 import AppKit
 import PixixCodec
 import PixixEngine
+import PixixMedia
 import UniformTypeIdentifiers
 
 /// Makes Pixix the app that opens images, and remembers what opened them before so that can be undone.
@@ -25,6 +26,13 @@ enum DefaultViewer {
     /// Every type the decoder reads, plus Pixix projects.
     static var contentTypes: [UTType] {
         (ReadableTypes.typeIdentifiers.sorted() + [ProjectFile.typeIdentifier]).compactMap { UTType($0) }
+    }
+
+    /// The types a player takes, as macOS knows them on this Mac. An extension no app has declared has only a
+    /// made-up type, which cannot be given an app, and is left out.
+    static func contentTypes(for kind: MediaKind) -> [UTType] {
+        let types = kind.extensions.compactMap { UTType(filenameExtension: $0) }.filter { !$0.isDynamic && !ReadableTypes.typeIdentifiers.contains($0.identifier) }
+        return Array(Set(types)).sorted { $0.identifier < $1.identifier }
     }
 
     /// The app bundle this process runs from, or nil when it was started as a bare binary.
@@ -56,14 +64,15 @@ enum DefaultViewer {
         return Bundle(url: url)?.bundleIdentifier == Bundle.main.bundleIdentifier
     }
 
-    static func register() async -> Outcome {
+    /// Makes Pixix open pictures, or with `kind` the videos or music of that player.
+    static func register(_ kind: MediaKind? = nil) async -> Outcome {
         var outcome = Outcome()
         guard let bundle = bundleURL else {
             outcome.failed = ["not running from an app bundle"]
             return outcome
         }
         var backup = loadBackup()
-        for type in contentTypes {
+        for type in kind.map(contentTypes(for:)) ?? contentTypes {
             let current = NSWorkspace.shared.urlForApplication(toOpen: type)
             if isPixix(current) {
                 outcome.alreadyOurs += 1

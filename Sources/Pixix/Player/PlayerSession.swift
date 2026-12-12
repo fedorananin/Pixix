@@ -1,0 +1,375 @@
+import AppKit
+import IOSurface
+import Observation
+import PixixMedia
+
+/// One player in the service, as the app sees it: the state mpv reports and the commands it takes.
+@MainActor
+@Observable
+final class PlayerSession {
+    struct Track: Identifiable, Equatable {
+        enum Kind: String { case video, audio, sub }
+        let id: Int
+        let kind: Kind
+        let title: String?
+        let language: String?
+        let codec: String?
+        let isSelected: Bool
+        let isExternal: Bool
+        let isAlbumArt: Bool
+
+        /// What a menu calls it: "English — Commentary (AC-3)".
+        var label: String {
+            var parts: [String] = []
+            if let language, !language.isEmpty { parts.append(Locale.current.localizedString(forLanguageCode: language) ?? language) }
+            if let title, !title.isEmpty { parts.append(title) }
+            if parts.isEmpty { parts.append("Track \(id)") }
+            var text = parts.joined(separator: " — ")
+            if let codec, !codec.isEmpty { text += " (\(codec.uppercased()))" }
+            if isExternal { text += " · file" }
+            return text
+        }
+    }
+
+    private(set) var id = 0
+    private(set) var url: URL?
+    private(set) var position: Double = 0
+    private(set) var duration: Double = 0
+    private(set) var isPaused = true
+    private(set) var isAtEnd = false
+    private(set) var volume: Double = 100
+    private(set) var isMuted = false
+    private(set) var speed: Double = 1
+    private(set) var isLooping = false
+    /// The size the video is meant to be seen at, with its pixel aspect applied; nil for sound alone.
+    private(set) var videoSize: CGSize?
+    private(set) var tracks: [Track] = []
+    private(set) var metadata: [String: String] = [:]
+    private(set) var mediaTitle: String?
+    private(set) var chapters: [(title: String, time: Double)] = []
+    private(set) var fileFormat: String?
+    private(set) var videoCodec: String?
+    private(set) var audioCodec: String?
+    private(set) var frameRate: Double?
+    private(set) var sampleRate: Int?
+    private(set) var channels: String?
+    private(set) var isSeekable = true
+    /// Why the last file could not be played.
+    private(set) var failure: String?
+    /// True after the service process died; the window offers to start again.
+    private(set) var serviceCrashed = false
+    /// True while the service is being asked for a player, which after a crash can take several seconds:
+    /// launchd waits before it starts again a service that ran for less than ten.
+    private(set) var isStarting = false
+    /// True once mpv has opened the file and knows what is in it.
+    private(set) var isLoaded = false
+
+    /// Called when a file has played to its end.
+    @ObservationIgnored var onEnd: (() -> Void)?
+    /// Called when a file is open and its size and tracks are known.
+    @ObservationIgnored var onLoad: (() -> Void)?
+    /// Called when the first frame is on screen.
+    @ObservationIgnored var onFirstFrame: (() -> Void)?
+    /// Called when the service went away.
+    @ObservationIgnored var onCrash: (() -> Void)?
+
+    @ObservationIgnored private let layer: CALayer
+    @ObservationIgnored private let options: [String: String]
+    @ObservationIgnored private var started = false
+    /// The service has the player: commands and sizes can go to it.
+    @ObservationIgnored private var isOpen = false
+    @ObservationIgnored private var pendingSize: (width: Int, height: Int)?
+    @ObservationIgnored private var lastSize: (width: Int, height: Int)?
+
+    /// A session draws into `layer`. Options are mpv's, on top of the service's own.
+    init(layer: CALayer, options: [String: String] = [:]) {
+        self.layer = layer
+        var options = options
+        if isUnattendedRun {
+            // A run from the terminal makes no sound at the machine it runs on.
+            options["ao"] = "null"
+        }
+        options["volume"] = options["volume"] ?? String(Int(Settings.shared.playerVolume))
+        volume = Double(options["volume"] ?? "100") ?? 100
+        self.options = options
+    }
+
+    /// Starts the player in the service. Returns why it could not, or nil.
+    func start() async -> String? {
+        guard !started else { return nil }
+        started = true
+        isStarting = true
+        defer { isStarting = false }
+        id = PlayerConnection.shared.register(self)
+        FrameRouter.shared.attach(player: id, layer: layer)
+        guard let service = PlayerConnection.shared.service else { return "The player service is not available." }
+        let options = options
+        let id = id
+        let failure: String? = await withCheckedContinuation { continuation in
+            service.open(player: id, options: options) { continuation.resume(returning: $0) }
+        }
+        trace("player \(id) started\(failure.map { ": \($0)" } ?? "")")
+        if let failure {
+            self.failure = failure
+            return failure
+        }
+        isOpen = true
+        serviceCrashed = false
+        for arguments in queuedCommands { PlayerConnection.shared.service?.command(player: id, arguments: arguments) }
+        queuedCommands = []
+        // The view asked for its size before the player existed, or before the service went away.
+        if let size = pendingSize {
+            pendingSize = nil
+            lastSize = nil
+            resize(width: size.width, height: size.height)
+        }
+        return nil
+    }
+
+    func close() {
+        guard started else { return }
+        PlayerConnection.shared.service?.close(player: id)
+        FrameRouter.shared.detach(player: id)
+        PlayerConnection.shared.unregister(id)
+        started = false
+        isOpen = false
+    }
+
+    // MARK: Commands
+
+    /// Commands given before the service has the player, such as the first file, wait for it.
+    @ObservationIgnored private var queuedCommands: [[String]] = []
+
+    private func command(_ arguments: String...) {
+        guard !serviceCrashed || isStarting else { return }
+        guard isOpen else {
+            queuedCommands.append(arguments)
+            return
+        }
+        PlayerConnection.shared.service?.command(player: id, arguments: arguments)
+    }
+
+    func load(_ url: URL, at start: Double? = nil, paused: Bool = false) {
+        self.url = url
+        failure = nil
+        isLoaded = false
+        isAtEnd = false
+        position = start ?? 0
+        duration = 0
+        videoSize = nil
+        tracks = []
+        metadata = [:]
+        mediaTitle = nil
+        chapters = []
+        var options = ["pause=\(paused ? "yes" : "no")"]
+        if let start, start > 0 { options.append("start=\(start)") }
+        // `loadfile <url> replace <index> <options>`; -1 is the index mpv wants when options follow.
+        command("loadfile", url.path(percentEncoded: false), "replace", "-1", options.joined(separator: ","))
+    }
+
+    func togglePause() {
+        if isAtEnd {
+            // Play again from the start, as players do once a file has run out.
+            command("seek", "0", "absolute+exact")
+            setPaused(false)
+        } else {
+            setPaused(!isPaused)
+        }
+    }
+
+    func setPaused(_ paused: Bool) {
+        isPaused = paused
+        command("set", "pause", paused ? "yes" : "no")
+    }
+
+    /// Seeks to a time. A drag of the bar seeks to keyframes as it goes and exactly when it lets go.
+    func seek(to time: Double, exact: Bool = true) {
+        let target = max(0, duration > 0 ? min(time, duration) : time)
+        position = target
+        command("seek", String(target), exact ? "absolute+exact" : "absolute+keyframes")
+    }
+
+    func seek(by seconds: Double) {
+        command("seek", String(seconds), "relative+exact")
+    }
+
+    func stepFrame(forward: Bool) {
+        command(forward ? "frame-step" : "frame-back-step")
+    }
+
+    func setVolume(_ value: Double) {
+        let clamped = min(100, max(0, value))
+        volume = clamped
+        command("set", "volume", String(clamped))
+        if !isUnattendedRun { Settings.shared.playerVolume = clamped }
+        if isMuted, clamped > 0 { setMuted(false) }
+    }
+
+    func setMuted(_ muted: Bool) {
+        isMuted = muted
+        command("set", "mute", muted ? "yes" : "no")
+    }
+
+    func setSpeed(_ value: Double) {
+        speed = value
+        command("set", "speed", String(value))
+    }
+
+    /// Repeats the current file with no gap, which mpv does better than loading it again.
+    func setLooping(_ loops: Bool) {
+        isLooping = loops
+        command("set", "loop-file", loops ? "inf" : "no")
+    }
+
+    func selectTrack(_ kind: Track.Kind, id: Int?) {
+        let property = switch kind {
+        case .video: "vid"
+        case .audio: "aid"
+        case .sub: "sid"
+        }
+        command("set", property, id.map(String.init) ?? "no")
+    }
+
+    func addSubtitles(_ url: URL) {
+        command("sub-add", url.path(percentEncoded: false), "select")
+    }
+
+    /// Writes the frame on screen, at the video's own size, to a file.
+    func saveFrame(to url: URL) {
+        command("screenshot-to-file", url.path(percentEncoded: false), "video")
+    }
+
+    func stop() {
+        command("stop")
+        url = nil
+    }
+
+    /// Tells the service how many pixels to draw. Called as the view changes size.
+    func resize(width: Int, height: Int) {
+        guard width > 0, height > 0 else { return }
+        if let lastSize, lastSize == (width, height) { return }
+        guard isOpen else {
+            pendingSize = (width, height)
+            return
+        }
+        lastSize = (width, height)
+        let id = id
+        trace("player \(id) resized to \(width)×\(height)")
+        PlayerConnection.shared.service?.resize(player: id, width: width, height: height) { surfaces, generation in
+            FrameRouter.shared.setSurfaces(player: id, generation: generation, surfaces: surfaces)
+        }
+    }
+
+    /// The frame on screen, as an image; for snapshots of the window.
+    func currentFrame() -> CGImage? {
+        guard let surface = FrameRouter.shared.currentSurface(player: id) else { return nil }
+        // Pixel values as they are: no working space, so nothing is converted on the way.
+        let image = CIImage(ioSurface: surface, options: [.colorSpace: NSNull()])
+        let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+        return context.createCGImage(image, from: image.extent, format: .BGRA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+    }
+
+    // MARK: Events
+
+    func serviceDied() {
+        guard started else { return }
+        serviceCrashed = true
+        started = false
+        isOpen = false
+        queuedCommands = []
+        // A new service needs to be told the size again.
+        pendingSize = lastSize
+        lastSize = nil
+        FrameRouter.shared.detach(player: id)
+        PlayerConnection.shared.unregister(id)
+        onCrash?()
+    }
+
+    func handle(_ event: PlayerEvent) {
+        if isTracing {
+            if case let .property(name, value) = event {
+                if name != "time-pos" { trace("player \(id): \(name) = \(String(describing: value).prefix(120))") }
+            } else {
+                trace("player \(id): \(event)")
+            }
+        }
+        switch event {
+        case let .property(name, value):
+            apply(name, value)
+        case .fileLoaded:
+            isLoaded = true
+            failure = nil
+            onLoad?()
+        case let .endFile(reason, error):
+            if reason == "error" {
+                failure = error.map { "This file could not be played: \($0)." } ?? "This file could not be played."
+            }
+        case let .failure(message):
+            trace("player: \(message)")
+        }
+    }
+
+    private func apply(_ name: String, _ value: PlayerValue) {
+        switch name {
+        case "time-pos": position = value.double ?? position
+        case "duration": duration = value.double ?? 0
+        case "pause": isPaused = value.bool ?? isPaused
+        case "eof-reached":
+            let ended = value.bool ?? false
+            if ended, !isAtEnd {
+                isAtEnd = true
+                if duration > 0 { position = duration }
+                onEnd?()
+            } else if !ended {
+                isAtEnd = false
+            }
+        case "volume": volume = value.double ?? volume
+        case "mute": isMuted = value.bool ?? isMuted
+        case "speed": speed = value.double ?? speed
+        case "loop-file": isLooping = value.string.map { $0 != "no" } ?? false
+        case "dwidth", "dheight", "video-params/rotate":
+            updateVideoSize()
+        case "track-list":
+            tracks = value.list.compactMap(Self.track)
+            updateVideoSize()
+        case "metadata":
+            metadata = value.map.compactMapValues(\.string)
+        case "media-title": mediaTitle = value.string
+        case "chapter-list":
+            chapters = value.list.map { ($0["title"].string ?? "", $0["time"].double ?? 0) }
+        case "file-format": fileFormat = value.string
+        case "video-codec": videoCodec = value.string
+        case "audio-codec-name": audioCodec = value.string
+        case "container-fps": frameRate = value.double
+        case "audio-params":
+            sampleRate = value["samplerate"].int
+            channels = value["hr-channels"].string ?? value["channels"].string
+        case "video-params":
+            videoParams = value
+            updateVideoSize()
+        case "seekable": isSeekable = value.bool ?? true
+        default: break
+        }
+    }
+
+    @ObservationIgnored private var videoParams: PlayerValue = .none
+
+    private func updateVideoSize() {
+        let width = videoParams["dw"].double ?? 0, height = videoParams["dh"].double ?? 0
+        guard width > 0, height > 0 else {
+            if tracks.allSatisfy({ $0.kind != .video }) { videoSize = nil }
+            return
+        }
+        let rotation = videoParams["rotate"].int ?? 0
+        videoSize = rotation % 180 == 0 ? CGSize(width: width, height: height) : CGSize(width: height, height: width)
+    }
+
+    private static func track(_ value: PlayerValue) -> Track? {
+        guard let id = value["id"].int, let type = value["type"].string, let kind = Track.Kind(rawValue: type) else { return nil }
+        return Track(
+            id: id, kind: kind, title: value["title"].string, language: value["lang"].string,
+            codec: value["codec"].string, isSelected: value["selected"].bool ?? false,
+            isExternal: value["external"].bool ?? false, isAlbumArt: value["albumart"].bool ?? false
+        )
+    }
+}

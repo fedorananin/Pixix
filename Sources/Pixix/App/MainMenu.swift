@@ -12,6 +12,7 @@ enum MainMenu {
         main.addItem(submenu(fileMenu(recentDelegate: recentDelegate)))
         main.addItem(submenu(editMenu()))
         main.addItem(submenu(viewMenu()))
+        main.addItem(submenu(playbackMenu()))
         main.addItem(submenu(imageMenu()))
         main.addItem(submenu(layerMenu()))
         main.addItem(submenu(adjustmentsMenu()))
@@ -134,6 +135,34 @@ enum MainMenu {
         menu.addItem(item("Play or Pause Animation", #selector(Controller.togglePlayback(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]))
+        return menu
+    }
+
+    /// Commands of the video and audio players. In a picture window they are all switched off. Space, the arrows
+    /// and the other single keys are read by the player window itself; as menu shortcuts they would swallow typing.
+    private static func playbackMenu() -> NSMenu {
+        typealias Player = PlayerWindowController
+        let menu = NSMenu(title: "Playback")
+        menu.addItem(item("Play", #selector(Player.togglePlayPause(_:))))
+        menu.addItem(item("Next File", #selector(Player.nextFile(_:)), String(UnicodeScalar(NSPageDownFunctionKey)!), []))
+        menu.addItem(item("Previous File", #selector(Player.previousFile(_:)), String(UnicodeScalar(NSPageUpFunctionKey)!), []))
+        menu.addItem(item("Jump Forward 30 Seconds", #selector(Player.jumpForward(_:))))
+        menu.addItem(item("Jump Back 30 Seconds", #selector(Player.jumpBackward(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Volume Up", #selector(Player.volumeUp(_:))))
+        menu.addItem(item("Volume Down", #selector(Player.volumeDown(_:))))
+        menu.addItem(item("Mute", #selector(Player.toggleMute(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Faster", #selector(Player.playFaster(_:))))
+        menu.addItem(item("Slower", #selector(Player.playSlower(_:))))
+        menu.addItem(item("Normal Speed", #selector(Player.playNormalSpeed(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Show Playlist", #selector(Player.togglePlaylist(_:)), "p", [.command, .option]))
+        menu.addItem(item("Add to Playlist…", #selector(Player.addToPlaylist(_:)), "o", [.command, .option]))
+        menu.addItem(item("Repeat: Off", #selector(Player.cycleRepeat(_:))))
+        menu.addItem(item("Shuffle", #selector(Player.toggleShuffle(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Save Frame As…", #selector(VideoPlayerWindowController.saveFrame(_:)), "s", [.command, .option]))
         return menu
     }
 

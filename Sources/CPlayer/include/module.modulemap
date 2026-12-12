@@ -1,0 +1,4 @@
+module CPlayer {
+    header "CPlayer.h"
+    export *
+}

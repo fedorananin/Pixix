@@ -3,7 +3,8 @@
 A fast image viewer and layered editor for macOS. It opens instantly, leaves the Dock when its window closes,
 flips through a folder like Windows 11 Photos, converts and resizes in one dialog, and edits with layers like
 Paint.NET. It can also take screenshots: select a part of the screen, mark it up on the spot, copy or save.
-And it picks colors from anywhere on the screen, under a magnifier.
+And it picks colors from anywhere on the screen, under a magnifier. Videos play in a player of their own that
+takes any format: MKV, WebM, AVI and HEVC with either tag as readily as MP4.
 
 ![Pixix showing a picture](docs/screenshots/viewer.jpg)
 
@@ -69,6 +70,38 @@ choose **File › Get Info**, pick the app under **Open With** and press **Chang
 Opening one file browses its whole folder. Opening several browses just those. Opening or dropping a folder
 browses the pictures in it. Each picture opened from Finder gets a window of its own; **Settings** can make
 them share one instead. A right click on the picture brings up the commands for the file.
+
+## Playing video
+
+Pictures, videos and music each have a player of their own. The picture viewer never shows a video, and a video
+never lands in a playlist of pictures. A video opens in its own window, sized to the video, with the controls
+floating over the bottom edge and hiding while it plays. It plays what FFmpeg reads, which is nearly everything:
+MKV, WebM, AVI, MP4, MOV, MPEG-TS, FLV, WMV, with H.264, HEVC, AV1, VP9 and the older codecs, decoded by the
+hardware where the Mac can. Subtitles inside the file and next to it are picked up; others can be added from
+the subtitles button.
+
+| Action | How |
+|---|---|
+| Play, pause | `Space`, a click on the picture |
+| Back, forward 5 seconds | `←` `→`; with `⇧`, 30 seconds; sideways on the trackpad |
+| Volume | `↑` `↓`, the mouse wheel, up and down on the trackpad |
+| Mute | `M` |
+| Frame by frame | `,` `.` |
+| Slower, faster, normal speed | `[` `]` `0` |
+| Previous, next file | `Page Up` `Page Down`, the buttons next to Play |
+| Back to the start | `Home` |
+| Full screen | `F`, a double click; `Esc` leaves it |
+| Playlist | `⌥⌘P`; `⌥⌘O` adds files to it |
+| Save the frame as a picture | `⌥⌘S` |
+
+Playback works like Media Player Classic. Opening a file plays just that file, and Next and Previous step
+through the other videos in its folder. Files put in the playlist (with **+**, `⌥⌘O`, or by dropping them on the
+window with `⌥` held) play one after another, and then Next and Previous move within the playlist. The playlist
+repeats all, repeats one, or shuffles. A plain drop on the window plays what was dropped.
+
+The player runs in a process of its own, `PixixPlayer`. A video that crashes the decoder takes only that process
+down; Pixix starts it again and the editor and the picture windows never notice. **Settings › Default App › Open
+Videos with Pixix** makes Pixix the app for video files.
 
 ## Saving and converting
 
@@ -183,7 +216,8 @@ wrote it.
 
 ## Building from source
 
-You need macOS 26 or later with Xcode 27 or its Command Line Tools (Swift 6.4). Xcode itself is optional.
+You need macOS 26 or later with Xcode 27 or its Command Line Tools (Swift 6.4), python3 and a network
+connection. Xcode itself is optional.
 
 ```sh
 git clone https://github.com/fedorananin/Pixix.git
@@ -193,6 +227,11 @@ Scripts/build-app.sh --install   # also copy it to /Applications and make it the
 Scripts/run.sh photo.jpg         # build, then open a picture
 swift test --scratch-path ~/Library/Caches/Pixix/build
 ```
+
+The first build also builds the media libraries with `Scripts/build-media.sh`: FFmpeg 9.1 and libmpv 0.42
+with what they need, from pinned source archives whose hashes are checked. That takes about a quarter of an
+hour and happens again only when the script changes. Everything it downloads and builds stays in
+`~/Library/Caches/Pixix/media`; nothing is installed on the machine.
 
 An app you build yourself needs no `xattr` command. `--install` also makes Pixix the default app for every
 image type it reads and remembers the apps that had them; add `--keep-defaults` to skip that.
@@ -211,10 +250,13 @@ publishes a release with `Pixix.zip` attached.
 Sources/CWebP/        vendored libwebp 1.6.0, used only to write WebP
 Sources/PixixCodec/   reading, writing, metadata, export
 Sources/PixixEngine/  document, layers, selection, history, rendering, painting
-Sources/Pixix/        the app: viewer, editor, export dialog, screenshots, color picker
-Tests/                Swift Testing suites for the codec and the engine
+Sources/PixixMedia/   what the players share with their process: media kinds, the play queue, the messages
+Sources/PixixPlayerService/  the player process, which runs libmpv and hands frames back as IOSurfaces
+Sources/CPlayer/      the libmpv headers, and the C side that loads it and sets up OpenGL
+Sources/Pixix/        the app: viewer, players, editor, export dialog, screenshots, color picker
+Tests/                Swift Testing suites for the codec, the engine and the play queue
 Resources/            Info.plist and the icon
-Scripts/              build-app.sh, run.sh, make-icon.swift, make-sample.swift
+Scripts/              build-app.sh, build-media.sh, run.sh, make-icon.swift, make-sample.swift
 ```
 
 [PLAN.md](PLAN.md) holds the design and what is and is not done. [AGENTS.md](AGENTS.md) holds the rules for
@@ -234,6 +276,7 @@ $APP --snapshot out.png photo.jpg                       # a picture of the viewe
 $APP --snapshot out.png --edit --demo meme photo.jpg    # a picture of the editor after a scripted scenario
 $APP --snapshot out.png --demo capture photo.jpg        # the screenshot overlay, with the picture standing in for the screen
 $APP --snapshot out.png --demo picker photo.jpg         # the color picker's magnifier, on the same stand-in
+$APP --snapshot out.png --demo video movie.mkv          # the video player, a few seconds into the file, silent
 $APP --background                                       # with screenshots switched on: start in the menu bar, with no window
 $APP --snapshot out.png --memory photo.jpg              # also print how much memory the app holds by then
 ```
@@ -251,3 +294,5 @@ Copyright © 2026 Fedor Ananin. Released under the [GNU General Public License, 
 change it and pass it on, as long as what you pass on comes with its source under the same license.
 Versions up to 0.5.0 were released under the MIT License and stay under it.
 libwebp, bundled in `Sources/CWebP`, is under its own BSD-style license; see `Sources/CWebP/licenses`.
+The app carries FFmpeg, libmpv and the libraries they are built with; their licenses are in
+`Pixix.app/Contents/Resources/Licenses`, and `Scripts/build-media.sh` says where each source comes from.

@@ -1,12 +1,19 @@
 import AppKit
 import PixixCodec
 import PixixEngine
+import PixixMedia
 import SwiftUI
 import UniformTypeIdentifiers
+
+/// True for runs made from a terminal to measure or photograph the app (`LaunchOptions.isUnattended`). Such a
+/// run shows nothing on screen, plays no sound and writes no preferences.
+@MainActor var isUnattendedRun = false
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var controllers: [ViewerWindowController] = []
+    /// The video and audio players. One of each kind: a file opened while one plays replaces what it plays.
+    private var players: [PlayerWindowController] = []
     private var settingsWindow: NSWindow?
     private var didOpenFiles = false
     private var didPlanSnapshot = false
@@ -17,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         trace("will finish launching")
         CaptureAgent.shared.isUnattended = launchOptions.isUnattended
+        isUnattendedRun = launchOptions.isUnattended
         // Start decoding before any interface exists; the window is ready by the time the pixels are.
         prefetch(launchOptions.files)
         NSApp.mainMenu = MainMenu.build(recentDelegate: self)
@@ -84,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opening Pixix again while it sits in the menu bar brings up a window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag, controllers.isEmpty { present(makeController()) }
+        if !flag, controllers.isEmpty, players.isEmpty { present(makeController()) }
         return true
     }
 
@@ -138,18 +146,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Windows
 
+    /// A diagnostic run draws its windows where no screen is: nothing appears in front of the person at the
+    /// machine, and nothing can be clicked by accident. The place must not be remembered for real launches.
+    private func hideForDiagnostics(_ window: NSWindow) {
+        window.setFrameAutosaveName("")
+        window.setFrameOrigin(Self.offscreen)
+        // macOS keeps a corner of every window on a screen, so that corner is made invisible and untouchable.
+        // A snapshot draws the views themselves and is not affected.
+        window.alphaValue = 0
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+    }
+
     private func makeController() -> ViewerWindowController {
         let controller = ViewerWindowController()
         if launchOptions.isUnattended, let window = controller.window {
-            // A diagnostic run draws its window where no screen is: nothing appears in front of the person at the
-            // machine, and nothing can be clicked by accident. The place must not be remembered for real launches.
-            window.setFrameAutosaveName("")
-            window.setFrameOrigin(Self.offscreen)
-            // macOS keeps a corner of every window on a screen, so that corner is made invisible and untouchable.
-            // A snapshot draws the views themselves and is not affected.
-            window.alphaValue = 0
-            window.hasShadow = false
-            window.ignoresMouseEvents = true
+            hideForDiagnostics(window)
         } else if let neighbor = controllers.last?.window, let window = controller.window {
             // Another window opens a step down and to the right of the newest one, not exactly on top of it.
             window.setFrame(neighbor.frame, display: false)
@@ -196,8 +208,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controllers.removeAll { $0 === controller }
     }
 
+    /// Pictures go to the viewer, videos and music to their players. A folder is browsed for pictures, or
+    /// played when it has none and holds videos or music.
     func open(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
+        var pictures: [URL] = [], media: [MediaKind: [URL]] = [:]
+        for url in urls {
+            if let kind = Self.playerKind(of: url) {
+                media[kind, default: []].append(url)
+            } else {
+                pictures.append(url)
+            }
+        }
+        for kind in MediaKind.allCases {
+            if let files = media[kind] { openPlayer(kind, files: files) }
+        }
+        if !pictures.isEmpty { openPictures(pictures) }
+    }
+
+    /// The player that takes this file or folder, or nil when it is for the viewer.
+    private static func playerKind(of url: URL) -> MediaKind? {
+        var isDirectory: ObjCBool = false
+        FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory)
+        if isDirectory.boolValue {
+            guard url.pathExtension.lowercased() != ProjectFile.fileExtension,
+                  FolderBrowser.list(folder: url, order: .name, descending: false).isEmpty else { return nil }
+            return MediaKind.allCases.first { kind in
+                !FolderBrowser.list(folder: url, order: .name, descending: false) { kind.matches($0) }.isEmpty
+            }
+        }
+        if ReadableTypes.isReadable(url) { return nil }
+        guard let kind = MediaKind(url: url), PlayerWindowController.supports(kind) else { return nil }
+        return kind
+    }
+
+    /// Plays files in the player of their kind, which is made if there is none.
+    @discardableResult
+    func openPlayer(_ kind: MediaKind, files: [URL]) -> PlayerWindowController? {
+        didOpenFiles = true
+        let urls = MediaTypes.expandFolders(files, kind: kind)
+        guard !urls.isEmpty else { return nil }
+        trace("play \(urls.count) \(kind.rawValue) file(s)")
+        let player = players.first { $0.model.kind == kind } ?? makePlayer(kind)
+        if let snapshot = launchOptions.snapshotURL, !didPlanSnapshot {
+            didPlanSnapshot = true
+            player.onReady = { [weak self, weak player] in
+                guard let self, let player else { return }
+                launchOptions.reportFirstFrame()
+                DispatchQueue.main.asyncAfter(deadline: .now() + launchOptions.snapshotDelay) { [self] in
+                    let finish: @MainActor () -> Void = { [self] in
+                        launchOptions.reportMemory()
+                        player.writeSnapshot(to: snapshot)
+                        Self.leaveAfterSnapshot()
+                    }
+                    if let name = launchOptions.demoName { player.runDemoScript(name, done: finish) } else { finish() }
+                }
+            }
+        } else if launchOptions.reportsTiming || launchOptions.quitsAfterFirstFrame || launchOptions.closesAfterFirstFrame {
+            player.onReady = { [weak self, weak player] in
+                self?.launchOptions.reportFirstFrame()
+                if self?.launchOptions.quitsAfterFirstFrame == true { NSApp.terminate(nil) }
+                if self?.launchOptions.closesAfterFirstFrame == true { player?.window?.performClose(nil) }
+            }
+        }
+        player.open(urls)
+        if let window = player.window {
+            if launchOptions.isUnattended {
+                window.orderBack(nil)
+                window.setFrameOrigin(Self.offscreen)
+            } else {
+                CaptureAgent.shared.showInDock()
+                player.showWindow(nil)
+                NSApp.activate()
+            }
+        }
+        return player
+    }
+
+    private func makePlayer(_ kind: MediaKind) -> PlayerWindowController {
+        let player: PlayerWindowController = PlayerWindowController.make(kind)
+        if launchOptions.isUnattended, let window = player.window { hideForDiagnostics(window) }
+        player.onClose = { [weak self] closed in self?.players.removeAll { $0 === closed } }
+        players.append(player)
+        return player
+    }
+
+    private func openPictures(_ urls: [URL]) {
         didOpenFiles = true
         trace("open \(urls.count) file(s)")
         prefetch(urls)
@@ -264,6 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate()
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image, ProjectFile.contentType]
+            + MediaKind.allCases.filter(PlayerWindowController.supports).flatMap(MediaTypes.contentTypes(for:))
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
         panel.treatsFilePackagesAsDirectories = false
@@ -417,6 +514,8 @@ final class LaunchOptions {
     var startsInBackground = false
     enum DefaultsAction { case register, restore }
     var defaultsAction: DefaultsAction?
+    /// The name of the scripted scenario, for windows other than the viewer's.
+    var demoName: String?
     /// A scripted scenario. It calls the closure it is given once the window is ready to be photographed.
     var script: ((ViewerWindowController, @escaping @MainActor () -> Void) -> Void)?
     private var didReport = false
@@ -440,6 +539,7 @@ final class LaunchOptions {
                 startsEditing = true
             case "--demo":
                 let name = arguments.isEmpty ? "meme" : arguments.removeFirst()
+                demoName = name
                 script = { $0.runDemoScript(name, done: $1) }
             case "--timing":
                 reportsTiming = true

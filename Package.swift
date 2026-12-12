@@ -28,8 +28,20 @@ let package = Package(
         ),
         .target(name: "PixixCodec", dependencies: ["CWebP"]),
         .target(name: "PixixEngine", dependencies: ["PixixCodec"]),
-        .executableTarget(name: "Pixix", dependencies: ["PixixCodec", "PixixEngine"]),
+        // What the players and the converter share with the app: file kinds, the play queue, the protocol of
+        // the player service, the arguments for ffmpeg. No UI, no mpv.
+        .target(name: "PixixMedia"),
+        // The player service's way to libmpv, which it opens at run time, and to OpenGL.
+        .target(
+            name: "CPlayer",
+            cSettings: [.define("GL_SILENCE_DEPRECATION")],
+            linkerSettings: [.linkedFramework("OpenGL"), .linkedFramework("IOSurface")]
+        ),
+        // The XPC service in Pixix.app/Contents/XPCServices that runs mpv, apart from the app.
+        .executableTarget(name: "PixixPlayerService", dependencies: ["CPlayer", "PixixMedia"]),
+        .executableTarget(name: "Pixix", dependencies: ["PixixCodec", "PixixEngine", "PixixMedia"]),
         .testTarget(name: "PixixCodecTests", dependencies: ["PixixCodec"], swiftSettings: testingPlugin),
         .testTarget(name: "PixixEngineTests", dependencies: ["PixixEngine", "PixixCodec"], swiftSettings: testingPlugin),
+        .testTarget(name: "PixixMediaTests", dependencies: ["PixixMedia"], swiftSettings: testingPlugin),
     ]
 )

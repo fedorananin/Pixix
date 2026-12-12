@@ -1,6 +1,7 @@
 import Foundation
 import PixixCodec
 import PixixEngine
+import PixixMedia
 
 enum SortOrder: String, CaseIterable, Identifiable {
     case name, dateModified, dateCreated, size
@@ -83,6 +84,29 @@ final class Settings {
     var slideshowInterval: Double {
         get { defaults.object(forKey: "slideshowInterval") as? Double ?? 4 }
         set { defaults.set(newValue, forKey: "slideshowInterval") }
+    }
+
+    // MARK: Players
+
+    /// The volume the players start at, 0–100: the one set last.
+    var playerVolume: Double {
+        get { defaults.object(forKey: "playerVolume") as? Double ?? 100 }
+        set { defaults.set(newValue, forKey: "playerVolume") }
+    }
+
+    /// Repeat and Shuffle of each player, as they were left.
+    func playerRepeat(_ kind: MediaKind) -> PlayQueue.Repeat {
+        PlayQueue.Repeat(rawValue: defaults.string(forKey: "\(kind.rawValue)Repeat") ?? "") ?? .off
+    }
+
+    func setPlayerRepeat(_ value: PlayQueue.Repeat, for kind: MediaKind) {
+        defaults.set(value.rawValue, forKey: "\(kind.rawValue)Repeat")
+    }
+
+    func playerShuffles(_ kind: MediaKind) -> Bool { defaults.bool(forKey: "\(kind.rawValue)Shuffle") }
+
+    func setPlayerShuffles(_ value: Bool, for kind: MediaKind) {
+        defaults.set(value, forKey: "\(kind.rawValue)Shuffle")
     }
 
     // MARK: Screenshots

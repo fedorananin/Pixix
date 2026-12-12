@@ -2,7 +2,7 @@
 
 An image viewer and editor for macOS. It views photos like Windows 11 Photos, converts in a couple of clicks, and edits with layers at the level of Paint.NET. Built by Fedor Ananin for his own machine, and published as open source at <https://github.com/fedorananin/Pixix> for anyone who wants it.
 
-Status: phases 0–5 are implemented, phase 6 partly, and phases 7 (screenshots) and 8 (the color picker) except for what section 12 lists; section 9 has the details. Sections 1–8 describe the design as built.
+Status: phases 0–5 are implemented, phase 6 partly, and phases 7 (screenshots), 8 (the color picker) and 9 (the video player) except for what section 12 lists; section 9 has the details. Sections 1–8 describe the design as built.
 
 ## 1. Goals and non-goals
 
@@ -16,8 +16,9 @@ Goals, most important first:
 6. A full raster editor at the level of Paint.NET.
 7. Screenshots: select a part of the screen, mark it up where it is, copy or save. An option, off by default.
 8. A color picker for the whole screen: a magnifier under the pointer, the color in every notation. An option of its own, off by default.
+9. Players for video and for music that take any format, each separate from the picture viewer and from the other, each with an interface made for what it plays.
 
-Non-goals: photo catalog or library, cloud, RAW development, plugins, App Store, notarization, Intel Macs, macOS older than 26, 16-bit and HDR editing, localization.
+Non-goals: photo catalog or library, a media library or playlists mixing pictures, video and music, streaming from the network, cloud, RAW development, plugins, App Store, notarization, Intel Macs, macOS older than 26, 16-bit and HDR editing, localization.
 
 ## 2. Facts about the machine (verified 2026-10-06)
 
@@ -42,7 +43,7 @@ Non-goals: photo catalog or library, cloud, RAW development, plugins, App Store,
 - **Rendering and effects:** Core Image on Metal, rendered into IOSurfaces that Core Animation displays directly. It provides about 200 ready filters, blend modes and GPU speed. Color management is switched off inside the renderer: pixel values pass through unchanged and the document's color space is attached on output, so blending happens on gamma-encoded values as in Paint.NET.
 - **Text and shapes:** Core Text and Core Graphics.
 - **Recognition:** Vision for the subject of a picture and VisionKit for Live Text. Both are system frameworks and both run only when asked for, never on the way to the first frame.
-- **The only third-party dependency:** libwebp, sources as a SwiftPM C target. Used only to write WebP, still and animated.
+- **Third-party code:** libwebp, sources as a SwiftPM C target, used only to write WebP, still and animated. For video and music, libmpv and FFmpeg (section 8.9), built from source by `Scripts/build-media.sh` and carried as dynamic libraries; nothing on the picture path loads them.
 - **Build:** SwiftPM plus `Scripts/build-app.sh`, which assembles `Pixix.app`, adds `Info.plist` and the icon, and signs with the `Local Dev` certificate. The icon is drawn by `Scripts/make-icon.swift`.
 - **Tests:** Swift Testing for everything that is not UI.
 - **View state:** `@Observable` models. The `@State` macro of the macOS 27 SDK needs a compiler plugin that ships only with Xcode.
@@ -59,13 +60,14 @@ Nothing generated during a build is written inside the project folder.
 |---|---|
 | SwiftPM build directory | `~/Library/Caches/Pixix/build` (`--scratch-path`) |
 | Assembled, signed app | `~/Library/Caches/Pixix/dist/Pixix.app` |
+| Media libraries, their sources and build tools | `~/Library/Caches/Pixix/media` |
 | Installed app | `/Applications/Pixix.app`, copied by the build script on request |
 
 ## 4. Dock behavior and speed
 
 - `applicationShouldTerminateAfterLastWindowClosed` returns `true`: closing the last window ends the process and the icon goes away.
 - Cold start target: first frame within 150 ms for an ordinary JPEG. Measured on this machine: about 160 ms from process creation, for both a 4000 px and a 6000 px JPEG. The very first launch after a build takes a few hundred milliseconds longer while macOS verifies the new signature. Of the 160 ms, roughly 60 are AppKit starting up and 35 are the toolbar; the decode runs in parallel from the first moment the file name is known.
-- How: no storyboard or nib, the window is created in code; decoding starts before any interface exists; the first thing shown is a frame downsampled to window size, with full resolution loaded right after; the editor, panels and libwebp are not touched until first use.
+- How: no storyboard or nib, the window is created in code; decoding starts before any interface exists; the first thing shown is a frame downsampled to window size, with full resolution loaded right after; the editor, panels and libwebp are not touched until first use. The players live in another process, started only when a video is opened; the app itself links none of the media libraries.
 - Fallback if the cold start turns out to be noticeable: after the window closes, the process stays alive for a few minutes without a Dock icon (activation policy `.accessory`) and opens the next file instantly. Enabled only if measurements call for it, as a setting.
 - With screenshots or the color picker switched on (sections 8.7 and 8.8) the process does stay: closing the last window removes the Dock icon and leaves the menu bar icon. The next file opened then needs no launch at all. Linking ScreenCaptureKit, ServiceManagement and Carbon for this made no measurable difference to the cold start (twenty launches of each build, interleaved: the same minimum, medians within the noise).
 
@@ -77,19 +79,24 @@ Sources/
   CWebP/          libwebp, C target
   PixixCodec/     reading, writing, metadata, animation, the export pipeline
   PixixEngine/    document, layers, selection, history, rendering, painting
+  PixixMedia/     shared by the app and the player process: media kinds, the play queue, the XPC protocol
+  PixixPlayerService/  the player process: libmpv, OpenGL, frames into IOSurfaces
+  CPlayer/        the libmpv headers; loading libmpv and setting up OpenGL, in C
   Pixix/App       launch, menus, settings, diagnostics
   Pixix/Viewer    window, canvas, gestures, folder browsing, image loading
   Pixix/Export    export dialog, saving
   Pixix/Editor    editor controller, tools, inspector, dialogs
   Pixix/Capture   screenshots and the color picker: shortcuts, menu bar icon, screen grabbing, the overlays
+  Pixix/Player    the player windows, their controls and playlist, the connection to the player process
 Tests/
   PixixCodecTests/
   PixixEngineTests/
-Resources/        Info.plist, icon
-Scripts/          build-app.sh, run.sh, make-icon.swift
+  PixixMediaTests/
+Resources/        Info.plist, the player process's Info.plist, icon
+Scripts/          build-app.sh, build-media.sh, run.sh, make-icon.swift
 ```
 
-`PixixCodec` and `PixixEngine` do not import AppKit windows and are tested without launching the app.
+`PixixCodec`, `PixixEngine` and `PixixMedia` do not import AppKit windows and are tested without launching the app.
 
 ## 6. Viewer
 
@@ -268,6 +275,22 @@ An option in Settings, off by default and switched on separately from screenshot
 
 **Settings** grew past the height of a laptop screen with this, and is now three pages — General, Screenshots, Color Picker — the last two each ending with what they share: start at login, and the permission.
 
+### 8.9. Video player
+
+**Three players, not one.** Pictures, videos and music are three kinds of thing with three interfaces: the picture viewer shows only pictures (and animations), the video player only videos, the audio player only music. `MediaKind` sorts a file by its extension. Opening a mix opens each part in its own window, a playlist takes only files of its own kind, and Next in the video player never lands on a song or a photo. Most players treat all three as one, and a playlist that interleaves an album with home videos is the result.
+
+**Any format.** AVFoundation plays MP4 and MOV, and HEVC only with the `hvc1` tag, not the `hev1` many encoders write; it does not play MKV, WebM or AVI. The player is built on libmpv over FFmpeg instead, as IINA and most players on the Mac are. mpv brings decoding with VideoToolbox, subtitles through libass, frame-exact seeking and a render API that draws into a surface of ours, so the interface stays our own. IINA itself was considered and left: it is a whole app with its own interface, and what it adds over libmpv is that interface.
+
+**Building it.** `Scripts/build-media.sh` builds FFmpeg 9.1 (with the `ffmpeg` command, for conversion later), libmpv 0.42 and libplacebo, with dav1d, x264, libvpx, Opus, LAME, libass, FreeType, FriBidi and HarfBuzz linked into them statically, from pinned archives with checked hashes, with only the Command Line Tools: meson and ninja go into a Python virtual environment in the cache, pkgconf is built first. The result is eight dynamic libraries and `ffmpeg`, which `build-app.sh` copies into `Contents/Frameworks` and `Contents/Helpers` with their licenses. mpv's Cocoa output needs its Swift part, which needs Xcode, so it is switched off; mpv is built with plain OpenGL and the script patches its build file so that VideoToolbox frames still reach OpenGL without a copy. The app grows from about 7 MB to 40.
+
+**A process of its own.** The player runs in `PixixPlayer.xpc`, an XPC service inside the app, which loads libmpv with `dlopen`. A file that crashes a decoder takes down that process and nothing else: the editor with unsaved work and the picture windows go on, and the player window says it is starting the player again. launchd holds back a service that crashed within about ten seconds of starting, so the restart can take that long. One process serves every player window.
+
+**Frames.** The service draws each frame with mpv's OpenGL renderer into one of three IOSurfaces, waits for the GPU and sends the surface's id over the connection. The app hands the surface to a layer's `contents` on the connection's queue, so the main thread is not in the path of a frame. Resizing the window makes new surfaces at the new pixel size, debounced while the window is being dragged. The surfaces are marked sRGB; colors pass through unchanged, as in the picture viewer. Properties — position, duration, tracks, tags — come as JSON events, the position at most ten times a second.
+
+**Playing a folder, as Media Player Classic does.** Opening a file plays only that file. Next and Previous step through the other videos in its folder, in the order the picture viewer uses. The playlist is separate and empty until something is put in it; while it has files they play one after another and Next and Previous move within it. It repeats all, repeats one, or shuffles (each round in a new order, not starting with the file that ended the last one). `PlayQueue` in `PixixMedia` holds all of this and is tested on its own.
+
+**The window** is sized to the video, at most 85% of the screen, black, with the title bar over the picture. The controls float over the bottom and go away after two and a half seconds of playing with the pointer still. A click pauses; a double click is full screen, so the single click waits out the double-click interval. The mouse wheel is the volume and a sideways trackpad swipe seeks. Keys are read by key code in the window, not as menu shortcuts, so they work with any keyboard layout and do not swallow typing. Volume, repeat and shuffle are remembered.
+
 ## 9. Phases
 
 Every phase ends with an app that can be used.
@@ -284,6 +307,7 @@ Every phase ends with an app that can be used.
 | 7. Screenshots | Global shortcut, menu bar icon, frozen-screen overlay, selection with size and proportions, markup in place, copy, save, text recognition, hand-off to the editor | A part of the screen is on the clipboard, marked up, without a window opening | Done. Checked by scripted scenarios on a picture standing in for the screen, and used by the author on a real one; section 12 lists what nobody has tried |
 
 | 8. Color picker | A second global shortcut, frozen-screen overlay with a magnifier, values in six notations, copy on click or a window with the values, the choice of notations | A color from anywhere on the screen is on the clipboard in two actions | Done. Checked by scripted scenarios on a picture standing in for the screen; not yet tried on a real one |
+| 9. Video player | Media libraries built from source, the player process, the window and its controls, folder browsing and the playlist, tracks and subtitles, saving a frame, recovery from a crash | MKV, WebM, AVI and HEVC with either tag play from a double click in Finder | Done. Checked by scripted scenarios with sound off; watching with sound and the feel of the controls are for a person to try |
 
 "Done" means built and checked by the unit tests and by scripted screenshots of the running app (see AGENTS.md). In 0.2.0 the viewer gained several windows, folders, file operations, a context menu, Live Text and the histogram, and the editor gained typing on the canvas, speech bubbles, badges, spotlights, shadows, Select Subject, Add Image Below and a straightened crop frame that shrinks to fit: a tilted frame is made smaller about its center until no corner is empty, unless it was pulled past the picture on purpose. Gesture feel — swipe thresholds, pinch, the hand on a real trackpad — has not been tried by a person yet.
 
@@ -298,6 +322,7 @@ Phases 0–2 remove the main pain. Phases 3–4 solve the meme task. Phase 5 is 
 - **File order.** The sort order of a specific Finder window cannot be read without a separate permission to control Finder. We sort by name; Settings offers date and size.
 - **Folder access.** On first access to Downloads, Documents, Desktop and cloud folders, macOS asks for permission — once per folder.
 - **Screen Recording permission.** Screenshots need it, and macOS ties it to the code signature. A build signed with a stable certificate keeps it; the ad hoc signed releases may be asked again after each update. macOS has also been known to ask periodically whether an app may go on seeing the screen.
+- **The media libraries** are built from source and grow with every FFmpeg and mpv release; a new version of either can break the build script, which pins both. The first build takes about a quarter of an hour, on GitHub too, where it is cached.
 - **No Xcode** means no Instruments and no graphical debugger. Launch timing is measured with the `--timing` switch and `PIXIX_TRACE`, the interface is checked with scripted screenshots, debugging goes through `lldb` in the terminal.
 
 ## 11. Decisions
@@ -310,6 +335,9 @@ Phases 0–2 remove the main pain. Phases 3–4 solve the meme task. Phase 5 is 
 6. The source is public under the GNU GPL, version 3 (until 0.5.0 it was the MIT License). The players are built on mpv and FFmpeg configured with GPL parts, and the author chose to follow them rather than build a GPL-free FFmpeg. Releases are built by GitHub Actions, signed ad hoc and not notarized; users clear the quarantine flag with one command.
 
 ## 12. Not done
+
+- **The audio player, converting video and audio, and screen recording**, all planned on the same media libraries.
+- **The video player in daily use:** watching with sound, picture-in-picture, Now Playing and the media keys, HDR output (frames are 8-bit sRGB), resuming where a file was left.
 
 - **Trying the rest of screenshots on a real screen.** The scripted scenarios run the overlay on a picture from a file, and the author has taken screenshots with the shortcut on a single display. Not tried by anyone: the overlay over full-screen apps and on a second display, typing through an input method, the menu bar coming back when a window opens from the menu bar state, and the launch at login.
 - **Trying the color picker on a real screen.** The scripted scenarios move the magnifier over a picture from a file and check the values, including on a Display P3 picture. Not tried by anyone: the pointer's shape over the overlay, the arrow keys taking the pointer along, a second display, and the floating window over a full-screen app.

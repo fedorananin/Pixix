@@ -49,20 +49,46 @@ else
     echo "With an ad hoc signature macOS asks for folder access again after every rebuild."
 fi
 
+# FFmpeg and mpv, built once and kept in the cache; this returns at once when they are there.
+"$ROOT/Scripts/build-media.sh"
+MEDIA=$("$ROOT/Scripts/build-media.sh" --print)/bundle
+
 swift build -c $CONFIG --package-path "$ROOT" --scratch-path "$BUILD" --product Pixix
-BINARY=$(swift build -c $CONFIG --package-path "$ROOT" --scratch-path "$BUILD" --show-bin-path)/Pixix
+swift build -c $CONFIG --package-path "$ROOT" --scratch-path "$BUILD" --product PixixPlayerService
+BIN=$(swift build -c $CONFIG --package-path "$ROOT" --scratch-path "$BUILD" --show-bin-path)
+VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$ROOT/Resources/Info.plist")
+BUNDLE_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$ROOT/Resources/Info.plist")
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BINARY" "$APP/Contents/MacOS/Pixix"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks" "$APP/Contents/Helpers"
+cp "$BIN/Pixix" "$APP/Contents/MacOS/Pixix"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+
+# The player service: mpv runs in a process of its own, so a file it chokes on takes nothing else down.
+SERVICE=$APP/Contents/XPCServices/PixixPlayer.xpc
+mkdir -p "$SERVICE/Contents/MacOS"
+cp "$BIN/PixixPlayerService" "$SERVICE/Contents/MacOS/PixixPlayer"
+cp "$ROOT/Resources/PlayerService-Info.plist" "$SERVICE/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" -c "Set :CFBundleVersion $BUNDLE_VERSION" "$SERVICE/Contents/Info.plist"
+
+# The libraries the service opens, the ffmpeg command the converter runs, and their licenses.
+cp "$MEDIA"/Frameworks/*.dylib "$APP/Contents/Frameworks/"
+cp "$MEDIA/Helpers/ffmpeg" "$APP/Contents/Helpers/ffmpeg"
+mkdir -p "$APP/Contents/Resources/Licenses"
+cp "$MEDIA"/licenses/*.txt "$APP/Contents/Resources/Licenses/"
+cp "$ROOT"/Sources/CWebP/licenses/* "$APP/Contents/Resources/Licenses/" 2>/dev/null || true
+
 # Files copied out of a cloud-synced folder carry attributes that codesign refuses.
 xattr -cr "$APP"
+# Inside out: libraries and helpers first, then the service, then the app around them.
+for code in "$APP"/Contents/Frameworks/*.dylib "$APP/Contents/Helpers/ffmpeg"; do
+    codesign --force --sign "$IDENTITY" "$code"
+done
+codesign --force --sign "$IDENTITY" --identifier me.fedorananin.pixix.player "$SERVICE"
 codesign --force --sign "$IDENTITY" --identifier me.fedorananin.pixix "$APP"
-codesign --verify --strict "$APP"
+codesign --verify --strict --deep "$APP"
 
-VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
 echo "Built $APP (version $VERSION)"
 
 if $ZIP; then

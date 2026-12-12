@@ -1,0 +1,437 @@
+import AppKit
+import PixixMedia
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Things a player's controls ask of its window, which only the window can do.
+@MainActor
+protocol PlayerWindowActions: AnyObject {
+    func toggleFullScreenFromControls()
+    func addFilesToPlaylist()
+    func addSubtitleFile()
+    func convertCurrentFile()
+}
+
+// MARK: Seek bar
+
+/// The bar with the playback position, the elapsed and the total time.
+struct SeekBar: View {
+    @Bindable var model: PlayerModel
+
+    var body: some View {
+        let session = model.session
+        let duration = max(session.duration, 0)
+        HStack(spacing: 10) {
+            Text(verbatim: MediaTime.format(model.scrubPosition ?? session.position, showingHoursFor: duration))
+                .monospacedDigit()
+                .frame(minWidth: 44, alignment: .trailing)
+            Slider(
+                value: Binding(
+                    get: { min(model.scrubPosition ?? session.position, max(duration, 0.001)) },
+                    set: { value in
+                        model.scrubPosition = value
+                        // Keyframes while dragging: fast enough to follow the hand. The exact frame on release.
+                        session.seek(to: value, exact: false)
+                    }
+                ),
+                in: 0...max(duration, 0.001),
+                onEditingChanged: { editing in
+                    if !editing, let target = model.scrubPosition {
+                        session.seek(to: target, exact: true)
+                        model.scrubPosition = nil
+                    }
+                }
+            )
+            .controlSize(.small)
+            .disabled(duration <= 0 || !session.isSeekable)
+            Text(verbatim: MediaTime.format(duration, showingHoursFor: duration))
+                .monospacedDigit()
+                .frame(minWidth: 44, alignment: .leading)
+        }
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(.white.opacity(0.85))
+    }
+}
+
+/// A plain round-ish button with a symbol, for dark controls.
+struct PlayerButton: View {
+    let symbol: String
+    let help: String
+    var size: CGFloat = 15
+    var isOn = false
+    var isEnabled = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .semibold))
+                .frame(width: size + 16, height: size + 14)
+                .contentShape(Rectangle())
+                .foregroundStyle(isOn ? Color.accentColor : .white)
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.4)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
+/// The mute button with the volume slider beside it.
+struct VolumeControl: View {
+    let session: PlayerSession
+
+    var body: some View {
+        HStack(spacing: 2) {
+            PlayerButton(symbol: Self.symbol(session.isMuted ? 0 : session.volume), help: session.isMuted ? "Unmute" : "Mute", size: 13) {
+                session.setMuted(!session.isMuted)
+            }
+            Slider(value: Binding(get: { session.isMuted ? 0 : session.volume }, set: { session.setVolume($0) }), in: 0...100)
+                .controlSize(.mini)
+                .frame(width: 80)
+        }
+    }
+
+    static func symbol(_ volume: Double) -> String {
+        switch volume {
+        case ..<0.5: "speaker.slash.fill"
+        case ..<34: "speaker.wave.1.fill"
+        case ..<67: "speaker.wave.2.fill"
+        default: "speaker.wave.3.fill"
+        }
+    }
+}
+
+/// The speed of playback, as a menu.
+struct SpeedMenu: View {
+    let model: PlayerModel
+
+    var body: some View {
+        Menu {
+            ForEach(PlayerModel.speeds, id: \.self) { speed in
+                Button {
+                    model.changeSpeed(to: speed)
+                } label: {
+                    if abs(model.session.speed - speed) < 0.001 { Label(Self.label(speed), systemImage: "checkmark") } else { Text(verbatim: Self.label(speed)) }
+                }
+            }
+        } label: {
+            Text(verbatim: Self.label(model.session.speed))
+                .font(.system(size: 12, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Playback Speed")
+    }
+
+    static func label(_ speed: Double) -> String { String(format: "%gx", speed) }
+}
+
+/// Audio tracks and subtitles, when a file has a choice of them.
+struct TracksMenu: View {
+    let model: PlayerModel
+    weak var actions: PlayerWindowActions?
+
+    var body: some View {
+        let tracks = model.session.tracks
+        let audio = tracks.filter { $0.kind == .audio }
+        let subtitles = tracks.filter { $0.kind == .sub }
+        Menu {
+            if audio.count > 1 {
+                Section("Audio") {
+                    ForEach(audio) { track in
+                        Button { model.session.selectTrack(.audio, id: track.id) } label: { checked(track.label, track.isSelected) }
+                    }
+                }
+            }
+            Section("Subtitles") {
+                Button { model.session.selectTrack(.sub, id: nil) } label: { checked("Off", !subtitles.contains { $0.isSelected }) }
+                ForEach(subtitles) { track in
+                    Button { model.session.selectTrack(.sub, id: track.id) } label: { checked(track.label, track.isSelected) }
+                }
+                Button("Add Subtitle File…") { actions?.addSubtitleFile() }
+            }
+        } label: {
+            Image(systemName: subtitles.contains { $0.isSelected } ? "captions.bubble.fill" : "captions.bubble")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Audio and Subtitles")
+    }
+
+    @ViewBuilder
+    private func checked(_ title: String, _ on: Bool) -> some View {
+        if on { Label(title, systemImage: "checkmark") } else { Text(verbatim: title) }
+    }
+}
+
+// MARK: Video controls
+
+/// The bar at the bottom of the video player.
+struct VideoControlsView: View {
+    @Bindable var model: PlayerModel
+    weak var actions: PlayerWindowActions?
+    let isFullScreen: Bool
+
+    var body: some View {
+        let session = model.session
+        VStack(spacing: 4) {
+            SeekBar(model: model)
+            HStack(spacing: 4) {
+                PlayerButton(symbol: "backward.end.fill", help: "Previous File (Page Up)", size: 13, isEnabled: model.canStep) { model.previous() }
+                PlayerButton(symbol: session.isPaused || session.isAtEnd ? "play.fill" : "pause.fill", help: "Play or Pause (Space)", size: 18) {
+                    session.togglePause()
+                }
+                PlayerButton(symbol: "forward.end.fill", help: "Next File (Page Down)", size: 13, isEnabled: model.canStep) { model.next() }
+                VolumeControl(session: session)
+                    .padding(.leading, 8)
+                Spacer(minLength: 8)
+                if model.flash == nil, let note = statusNote {
+                    Text(verbatim: note)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                SpeedMenu(model: model)
+                TracksMenu(model: model, actions: actions)
+                    .padding(.horizontal, 6)
+                PlayerButton(symbol: model.repeatMode == .one ? "repeat.1" : "repeat", help: "Repeat", size: 13, isOn: model.repeatMode != .off) {
+                    model.cycleRepeat()
+                }
+                PlayerButton(symbol: "shuffle", help: "Shuffle", size: 13, isOn: model.shuffles) { model.shuffles.toggle() }
+                PlayerButton(symbol: "list.bullet", help: "Playlist (⌥⌘P)", size: 14, isOn: model.showsPlaylist) {
+                    model.showsPlaylist.toggle()
+                }
+                PlayerButton(
+                    symbol: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                    help: isFullScreen ? "Exit Full Screen (F)" : "Full Screen (F)", size: 13
+                ) { actions?.toggleFullScreenFromControls() }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
+        .background(.ultraThinMaterial.opacity(0.92), in: RoundedRectangle(cornerRadius: 14))
+        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
+        .environment(\.colorScheme, .dark)
+    }
+
+    /// The playlist position, when there is a playlist.
+    private var statusNote: String? {
+        guard model.queue.isPlaylist, let index = model.queue.index else { return nil }
+        return "\(index + 1) of \(model.queue.items.count)"
+    }
+}
+
+/// A note in the middle of the window, such as the volume after a turn of the wheel.
+struct FlashView: View {
+    let model: PlayerModel
+
+    var body: some View {
+        if let text = model.flash {
+            Text(verbatim: text)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(Color.black.opacity(0.6), in: Capsule())
+                .transition(.opacity)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+// MARK: Playlist
+
+/// The playlist: what plays after what. Files are added with the + button or by dropping them on the list,
+/// put in order by dragging, and played with a double click.
+struct PlaylistView: View {
+    @Bindable var model: PlayerModel
+    weak var actions: PlayerWindowActions?
+    /// The video player lays the list over the picture, the audio player under the controls.
+    var isOverlay = true
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Text("Playlist").font(.system(size: 13, weight: .semibold))
+                if model.queue.items.count > 1 {
+                    Text(verbatim: "\(model.queue.items.count)")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button { model.shuffles.toggle() } label: {
+                    Image(systemName: "shuffle").foregroundStyle(model.shuffles ? Color.accentColor : .primary)
+                }
+                .buttonStyle(.borderless)
+                .help(model.shuffles ? "Shuffle is on" : "Shuffle")
+                Button { model.cycleRepeat() } label: {
+                    Image(systemName: model.repeatMode == .one ? "repeat.1" : "repeat")
+                        .foregroundStyle(model.repeatMode == .off ? .primary : Color.accentColor)
+                }
+                .buttonStyle(.borderless)
+                .help(repeatHelp)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            Divider()
+            List(selection: $model.selection) {
+                ForEach(Array(model.queue.items.enumerated()), id: \.element) { position, url in
+                    PlaylistRow(url: url, isCurrent: position == model.queue.index, isPlaying: !model.session.isPaused)
+                        .tag(url)
+                }
+                .onMove { model.move(from: $0, to: $1) }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .contextMenu(forSelectionType: URL.self) { urls in
+                Button("Play") { play(urls) }.disabled(urls.count != 1)
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }
+                Divider()
+                Button("Remove from Playlist") { model.remove(urls) }
+            } primaryAction: { urls in
+                play(urls)
+            }
+            .onDeleteCommand { model.remove(model.selection) }
+            .overlay {
+                if model.queue.items.count <= 1 {
+                    Text("Drop files here or press + to play them one after another. Until then, Next and Previous go through the folder.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(20)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .allowsHitTesting(false)
+                }
+            }
+            Divider()
+            HStack(spacing: 2) {
+                Button { actions?.addFilesToPlaylist() } label: { Image(systemName: "plus").frame(width: 22, height: 18) }
+                    .help("Add Files…")
+                Button { model.remove(model.selection) } label: { Image(systemName: "minus").frame(width: 22, height: 18) }
+                    .help("Remove from Playlist")
+                    .disabled(model.selection.isEmpty)
+                Spacer()
+                Button("Clear") { model.clearPlaylist() }
+                    .disabled(model.queue.items.count <= 1)
+            }
+            .buttonStyle(.borderless)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+        }
+        .background(isOverlay ? AnyShapeStyle(.ultraThickMaterial) : AnyShapeStyle(.clear))
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            Self.loadURLs(providers) { model.add($0) }
+            return true
+        }
+    }
+
+    private var repeatHelp: String {
+        switch model.repeatMode {
+        case .off: "Repeat"
+        case .all: "Repeating the playlist"
+        case .one: "Repeating this file"
+        }
+    }
+
+    private func play(_ urls: Set<URL>) {
+        guard urls.count == 1, let url = urls.first, let position = model.queue.items.firstIndex(of: url) else { return }
+        model.play(at: position)
+    }
+
+    /// File URLs from a drop, in the order they came, handed over on the main thread.
+    static func loadURLs(_ providers: [NSItemProvider], then deliver: @escaping @MainActor ([URL]) -> Void) {
+        let group = DispatchGroup()
+        let collector = URLCollector(count: providers.count)
+        for (index, provider) in providers.enumerated() {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                collector.set(url, at: index)
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            let urls = collector.urls
+            MainActor.assumeIsolated { deliver(urls) }
+        }
+    }
+}
+
+private final class URLCollector: @unchecked Sendable {
+    private var slots: [URL?]
+    private let lock = NSLock()
+    init(count: Int) { slots = Array(repeating: nil, count: count) }
+    func set(_ url: URL?, at index: Int) {
+        lock.lock()
+        slots[index] = url
+        lock.unlock()
+    }
+    var urls: [URL] {
+        lock.lock()
+        defer { lock.unlock() }
+        return slots.compactMap { $0 }
+    }
+}
+
+struct PlaylistRow: View {
+    let url: URL
+    let isCurrent: Bool
+    let isPlaying: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(Color.accentColor)
+                .opacity(isCurrent ? 1 : 0)
+                .frame(width: 14)
+            Text(verbatim: url.deletingPathExtension().lastPathComponent)
+                .font(.system(size: 12, weight: isCurrent ? .semibold : .regular))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 4)
+            Text(verbatim: url.pathExtension.uppercased())
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(.secondary)
+        }
+        .help(url.path(percentEncoded: false))
+    }
+}
+
+/// A panel that explains why nothing is playing.
+struct PlayerMessageView: View {
+    let symbol: String
+    let title: String
+    let detail: String?
+    var buttonTitle: String?
+    var action: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: symbol).font(.system(size: 34, weight: .light))
+            Text(verbatim: title).font(.system(size: 15, weight: .semibold))
+            if let detail {
+                Text(verbatim: detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 380)
+            }
+            if let buttonTitle, let action {
+                Button(buttonTitle, action: action).padding(.top, 4)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(24)
+        .environment(\.colorScheme, .dark)
+    }
+}

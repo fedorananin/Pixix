@@ -1,0 +1,434 @@
+import AppKit
+import PixixMedia
+import SwiftUI
+
+/// The surface a video is shown on. The frames arrive as IOSurfaces from the player service and become the
+/// contents of `frameLayer`, which Core Animation scales to the view.
+final class VideoView: NSView {
+    let frameLayer = CALayer()
+    /// The size the video wants, to draw it at the right number of pixels.
+    var videoSize: CGSize? { didSet { if videoSize != oldValue { needsLayout = true } } }
+    var onPixelSize: ((Int, Int) -> Void)?
+    var onClick: (() -> Void)?
+    var onDoubleClick: (() -> Void)?
+    var onScroll: ((NSEvent) -> Void)?
+    private var resizeTimer: Timer?
+    private var clickTimer: Timer?
+    private var mouseDownEvent: NSEvent?
+    private var dragged = false
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+        frameLayer.contentsGravity = .resizeAspect
+        frameLayer.minificationFilter = .trilinear
+        frameLayer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
+        layer?.addSublayer(frameLayer)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        frameLayer.frame = bounds
+        CATransaction.commit()
+        scheduleResize()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        frameLayer.contentsScale = window?.backingScaleFactor ?? 2
+        scheduleResize()
+    }
+
+    /// The service draws at the size the video takes up on screen, in pixels: sharp subtitles, no wasted work.
+    /// During a live resize the old frames are stretched and the new size follows when the hand pauses.
+    private func scheduleResize() {
+        resizeTimer?.invalidate()
+        let delay = inLiveResize ? 0.15 : 0
+        resizeTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sendPixelSize() }
+        }
+    }
+
+    private func sendPixelSize() {
+        let scale = window?.backingScaleFactor ?? 2
+        var size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        if let video = videoSize, video.width > 0, video.height > 0 {
+            let fit = min(size.width / video.width, size.height / video.height)
+            size = CGSize(width: video.width * fit, height: video.height * fit)
+        }
+        let width = Int(size.width.rounded()), height = Int(size.height.rounded())
+        guard width >= 16, height >= 16 else { return }
+        onPixelSize?(width, height)
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        scheduleResize()
+    }
+
+    // MARK: Mouse
+
+    /// A click pauses, as in Media Player Classic; a double click is full screen. The click waits for the
+    /// double-click interval to tell the two apart. Dragging moves the window.
+    override func mouseDown(with event: NSEvent) {
+        mouseDownEvent = event
+        dragged = false
+        if event.clickCount == 2 {
+            clickTimer?.invalidate()
+            clickTimer = nil
+            onDoubleClick?()
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard !dragged, let down = mouseDownEvent, window?.styleMask.contains(.fullScreen) == false else { return }
+        dragged = true
+        window?.performDrag(with: down)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard !dragged, event.clickCount == 1 else { return }
+        clickTimer?.invalidate()
+        clickTimer = Timer.scheduledTimer(withTimeInterval: NSEvent.doubleClickInterval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.onClick?() }
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        onScroll?(event)
+    }
+}
+
+/// The video player: the picture fills the window, the controls float over its bottom edge and go away
+/// while it plays, and the playlist slides over its right side.
+final class VideoPlayerWindowController: PlayerWindowController {
+    private let videoView = VideoView()
+    private var controlsHost: NSHostingView<AnyView>!
+    private var playlistHost: NSHostingView<AnyView>!
+    private var messageHost: NSHostingView<AnyView>!
+    private var flashHost: NSHostingView<AnyView>!
+    private var controlsTrailing: NSLayoutConstraint!
+    private var hideTimer: Timer?
+    private var hasSized = false
+    private var isFullScreen = false
+    private var didReportReady = false
+    private var message: (symbol: String, title: String, detail: String?, button: String?)?
+
+    init() {
+        let window = PlayerWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 540),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false
+        )
+        window.titlebarAppearsTransparent = true
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = .black
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.minSize = NSSize(width: 360, height: 220)
+        window.title = "Pixix"
+        super.init(window: window, kind: .video, layer: videoView.frameLayer)
+        buildLayout()
+        if !window.setFrameUsingName("VideoWindow") { window.center() }
+        window.setFrameAutosaveName("VideoWindow")
+        window.makeFirstResponder(videoView)
+        session.onFirstFrame = { [weak self] in self?.firstFrameShown() }
+        bindModel()
+    }
+
+    // MARK: Layout
+
+    private func buildLayout() {
+        guard let content = window?.contentView else { return }
+        content.wantsLayer = true
+        content.layer?.backgroundColor = NSColor.black.cgColor
+
+        videoView.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(videoView)
+        videoView.onPixelSize = { [weak self] width, height in self?.session.resize(width: width, height: height) }
+        videoView.onClick = { [weak self] in
+            guard let self, model.current != nil else { return }
+            session.togglePause()
+        }
+        videoView.onDoubleClick = { [weak self] in self?.window?.toggleFullScreen(nil) }
+        videoView.onScroll = { [weak self] event in self?.scrolled(event) }
+
+        controlsHost = NSHostingView(rootView: AnyView(EmptyView()))
+        playlistHost = NSHostingView(rootView: AnyView(PlaylistView(model: model, actions: self).environment(\.colorScheme, .dark)))
+        messageHost = NSHostingView(rootView: AnyView(EmptyView()))
+        flashHost = NSHostingView(rootView: AnyView(FlashView(model: model)))
+        for view in [messageHost, flashHost, controlsHost, playlistHost] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
+        playlistHost.wantsLayer = true
+        controlsTrailing = controlsHost.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12)
+        controlsTrailing.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            videoView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            videoView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            videoView.topAnchor.constraint(equalTo: content.topAnchor),
+            videoView.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+
+            controlsHost.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            controlsTrailing,
+            controlsHost.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+
+            playlistHost.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            playlistHost.topAnchor.constraint(equalTo: content.safeAreaLayoutGuide.topAnchor),
+            playlistHost.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            playlistHost.widthAnchor.constraint(equalToConstant: 300),
+
+            messageHost.centerXAnchor.constraint(equalTo: videoView.centerXAnchor),
+            messageHost.centerYAnchor.constraint(equalTo: videoView.centerYAnchor),
+            flashHost.centerXAnchor.constraint(equalTo: videoView.centerXAnchor),
+            flashHost.topAnchor.constraint(equalTo: content.safeAreaLayoutGuide.topAnchor, constant: 24),
+        ])
+        updateControls()
+        content.addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self
+        ))
+    }
+
+    private func updateControls() {
+        controlsHost.rootView = AnyView(VideoControlsView(model: model, actions: self, isFullScreen: isFullScreen))
+    }
+
+    private func bindModel() {
+        observe { [weak self] in
+            guard let self else { return }
+            let showsPlaylist = model.showsPlaylist
+            playlistHost.isHidden = !showsPlaylist
+            controlsTrailing.constant = showsPlaylist ? -312 : -12
+            videoView.videoSize = session.videoSize
+            if let size = session.videoSize { sizeWindow(to: size) }
+            updateMessage()
+        }
+    }
+
+    // MARK: Messages
+
+    private func updateMessage() {
+        let current: (String, String, String?, String?)?
+        if session.serviceCrashed, session.isStarting {
+            current = ("arrow.clockwise", "Starting the player again…", "macOS waits a few seconds before it starts again a player that stopped soon after it started.", nil)
+        } else if session.serviceCrashed {
+            current = ("exclamationmark.triangle", "The player stopped", "Something in this file made the player quit. Your other windows are fine.", "Start Again")
+        } else if let failure = session.failure {
+            current = ("film.stack", "Can’t play this file", failure, nil)
+        } else if model.current == nil {
+            current = ("play.rectangle", "No video", "Drop a video here, or open one from Finder.", nil)
+        } else if session.isLoaded, session.videoSize == nil, !session.tracks.isEmpty, !session.tracks.contains(where: { $0.kind == .video }) {
+            current = ("waveform", "This file has no picture", "Only its sound is playing.", nil)
+        } else {
+            current = nil
+        }
+        messageHost.isHidden = current == nil
+        guard let current else { return }
+        messageHost.rootView = AnyView(PlayerMessageView(
+            symbol: current.0, title: current.1, detail: current.2, buttonTitle: current.3,
+            action: current.3 == nil ? nil : { [weak self] in self?.restartAfterCrash() }
+        ))
+    }
+
+    override func showFailure(_ message: String) {
+        updateMessage()
+    }
+
+    override func serviceCrashed() {
+        updateMessage()
+    }
+
+    // MARK: Size
+
+    /// The first video sets the window to its own size, as large as fits on the screen; the window then keeps
+    /// the video's proportions as it is resized. A later video of other proportions keeps the window's width.
+    private func sizeWindow(to video: CGSize) {
+        guard let window, !isFullScreen, video.width > 0, video.height > 0 else { return }
+        window.contentAspectRatio = video
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        var size: CGSize
+        if hasSized {
+            let width = window.contentLayoutRect.width
+            size = CGSize(width: width, height: width * video.height / video.width)
+        } else {
+            size = video
+            if size.width < 640 { size = CGSize(width: 640, height: 640 * video.height / video.width) }
+        }
+        let fit = min(1, screen.width * 0.85 / size.width, screen.height * 0.85 / size.height)
+        size = CGSize(width: (size.width * fit).rounded(), height: (size.height * fit).rounded())
+        let current = window.frame
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        if hasSized {
+            // Keep the top left corner where it was.
+            frame.origin = NSPoint(x: current.minX, y: current.maxY - frame.height)
+        } else {
+            frame.origin = NSPoint(x: current.midX - frame.width / 2, y: current.midY - frame.height / 2)
+        }
+        frame.origin.x = min(max(frame.origin.x, screen.minX), screen.maxX - frame.width)
+        frame.origin.y = min(max(frame.origin.y, screen.minY), screen.maxY - frame.height)
+        if abs(frame.width - current.width) > 1 || abs(frame.height - current.height) > 1 || !hasSized {
+            window.setFrame(frame, display: true, animate: hasSized && window.isVisible && !isUnattendedRun)
+        }
+        hasSized = true
+    }
+
+    // MARK: Controls coming and going
+
+    override func mouseMoved(with event: NSEvent) { showControlsBriefly() }
+    override func mouseEntered(with event: NSEvent) { showControlsBriefly() }
+
+    override func mouseExited(with event: NSEvent) {
+        guard !session.isPaused, !model.showsPlaylist else { return }
+        setControlsVisible(false)
+    }
+
+    private func showControlsBriefly() {
+        setControlsVisible(true)
+        hideTimer?.invalidate()
+        hideTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.hideControlsIfIdle() }
+        }
+    }
+
+    private func hideControlsIfIdle() {
+        guard let window, !session.isPaused, !session.isAtEnd, !model.showsPlaylist, model.current != nil else { return }
+        // Not while the pointer rests on the controls.
+        let point = window.mouseLocationOutsideOfEventStream
+        if controlsHost.frame.contains(point) { return }
+        setControlsVisible(false)
+        NSCursor.setHiddenUntilMouseMoves(true)
+    }
+
+    private func setControlsVisible(_ visible: Bool) {
+        guard model.showsControls != visible || controlsHost.alphaValue != (visible ? 1 : 0) else { return }
+        model.showsControls = visible
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = visible ? 0.15 : 0.35
+            controlsHost.animator().alphaValue = visible ? 1 : 0
+            titlebarView?.animator().alphaValue = visible || isFullScreen ? 1 : 0
+        }
+    }
+
+    private var titlebarView: NSView? {
+        window?.standardWindowButton(.closeButton)?.superview?.superview
+    }
+
+    // MARK: Events
+
+    override func fileDidChange(_ url: URL) {
+        super.fileDidChange(url)
+        showControlsBriefly()
+        updateMessage()
+    }
+
+    override func fileDidLoad() {
+        updateMessage()
+        if session.videoSize == nil { reportReady() }
+    }
+
+    override func restoredAfterCrash() {
+        updateMessage()
+    }
+
+    /// The first frame on screen, for runs that photograph or time the window.
+    func firstFrameShown() {
+        reportReady()
+    }
+
+    private func reportReady() {
+        guard !didReportReady else { return }
+        didReportReady = true
+        onReady?()
+    }
+
+    private func scrolled(_ event: NSEvent) {
+        if event.hasPreciseScrollingDeltas {
+            // A trackpad: sideways seeks, up and down sets the volume.
+            if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) * 1.5 {
+                accumulatedSeek += event.scrollingDeltaX
+                if abs(accumulatedSeek) >= 12 {
+                    model.jump(by: accumulatedSeek > 0 ? -5 : 5)
+                    accumulatedSeek = 0
+                }
+            } else if event.scrollingDeltaY != 0 {
+                model.changeVolume(by: event.scrollingDeltaY * 0.25)
+            }
+            if event.phase == .ended || event.momentumPhase == .ended { accumulatedSeek = 0 }
+        } else if event.scrollingDeltaY != 0 {
+            // A mouse wheel is the volume, one notch five percent, as in Media Player Classic.
+            model.changeVolume(by: event.scrollingDeltaY > 0 ? 5 : -5)
+        } else if event.scrollingDeltaX != 0 {
+            model.jump(by: event.scrollingDeltaX > 0 ? -5 : 5)
+        }
+    }
+
+    private var accumulatedSeek: CGFloat = 0
+
+    override func handleExtraKey(_ event: NSEvent, shift: Bool) -> Bool {
+        switch event.keyCode {
+        case 3:                                                           // F
+            window?.toggleFullScreen(nil)
+        case 53 where isFullScreen:                                       // Escape
+            window?.toggleFullScreen(nil)
+        default:
+            return false
+        }
+        return true
+    }
+
+    // MARK: Full screen
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        isFullScreen = true
+        updateControls()
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        isFullScreen = false
+        updateControls()
+        if let size = session.videoSize { window?.contentAspectRatio = size }
+    }
+
+    // MARK: Menu
+
+    @objc func saveFrame(_ sender: Any?) {
+        guard let window, let current = model.current else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.directoryURL = current.deletingLastPathComponent()
+        panel.nameFieldStringValue = "\(current.deletingPathExtension().lastPathComponent) \(MediaTime.format(session.position).replacingOccurrences(of: ":", with: "."))).png"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            self?.session.saveFrame(to: url)
+        }
+    }
+
+    override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(saveFrame(_:)) { return session.videoSize != nil }
+        return super.validateMenuItem(menuItem)
+    }
+
+    /// A picture of the window for a snapshot run. The frame is shown as an ordinary image, which an offscreen
+    /// capture can see where it cannot see a GPU surface.
+    override func writeSnapshot(to url: URL) {
+        guard let window, let view = window.contentView?.superview ?? window.contentView else { return }
+        if let frame = session.currentFrame() { videoView.frameLayer.contents = frame }
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: url)
+    }
+}

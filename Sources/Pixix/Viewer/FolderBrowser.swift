@@ -135,12 +135,15 @@ final class FolderBrowser {
         }
     }
 
-    nonisolated static func list(folder: URL, order: SortOrder, descending: Bool) -> [URL] {
+    /// The files of a folder that `matching` takes, pictures unless told otherwise, in the order given.
+    nonisolated static func list(
+        folder: URL, order: SortOrder, descending: Bool, matching: (URL) -> Bool = { ReadableTypes.isReadable($0) }
+    ) -> [URL] {
         let keys: [URLResourceKey] = [.isRegularFileKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey]
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
         )) ?? []
-        return sorted(contents.filter { ReadableTypes.isReadable($0) }, order: order, descending: descending)
+        return sorted(contents.filter(matching), order: order, descending: descending)
     }
 
     nonisolated static func sorted(_ urls: [URL], order: SortOrder, descending: Bool) -> [URL] {

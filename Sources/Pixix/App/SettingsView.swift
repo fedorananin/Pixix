@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import PixixCodec
 import PixixEngine
+import PixixMedia
 import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
@@ -234,6 +235,15 @@ final class SettingsModel {
         }
     }
 
+    /// Asks macOS to open the videos or music the player plays with Pixix.
+    func makeDefaultPlayer(_ kind: MediaKind) {
+        defaultAppMessage = "Asking macOS…"
+        Task {
+            defaultAppMessage = await DefaultViewer.register(kind).summary
+            refreshRestoreState()
+        }
+    }
+
     func restoreDefaultViewers() {
         defaultAppMessage = "Answer the macOS dialogs…"
         Task {
@@ -306,9 +316,12 @@ struct SettingsView: View {
             Toggle("Keep the original in the Trash on the first Save", isOn: $model.keepsOriginalInTrash)
             note("Save overwrites the file. With this on, the file as it was before the first Save of an editing session goes to the Trash, where Put Back restores it.")
         }
-        Section("Default Viewer") {
+        Section("Default App") {
             HStack {
                 Button("Open Images with Pixix") { model.makeDefaultViewer() }
+                Button("Open Videos with Pixix") { model.makeDefaultPlayer(.video) }
+            }
+            HStack {
                 Button("Restore Previous Apps") { model.restoreDefaultViewers() }
                     .disabled(!model.canRestoreDefaults)
             }
