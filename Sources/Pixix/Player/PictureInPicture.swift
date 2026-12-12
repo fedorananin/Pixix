@@ -123,6 +123,8 @@ final class PictureInPicture: NSObject {
     private var startTimeout: Timer?
     private var restoring = false
     private var anchor: (position: Double, rate: Double)?
+    /// The size the floating window last said it shows the video at, for the diagnostic run.
+    private(set) var renderSize: (width: Int, height: Int)?
 
     /// True from the moment the frames go to `layer` until they come back to the window.
     private(set) var isActive = false
@@ -233,6 +235,31 @@ final class PictureInPicture: NSObject {
     }
 
     var framesShown: Int { frames?.count ?? 0 }
+    var isFloating: Bool { controller?.isPictureInPictureActive == true }
+
+    /// Starts the real floating window for a diagnostic run that was allowed to put it on the screen.
+    func startForDiagnostics() {
+        guard Self.isSupported else { return }
+        start()
+    }
+
+    /// Where `layer` is and how large, up its superlayers, for the diagnostic run.
+    var layerReport: String {
+        var parts = ["layer \(Self.describe(layer.frame)) videoGravity \(layer.videoGravity.rawValue)"]
+        var current = layer.superlayer
+        var depth = 0
+        while let superlayer = current, depth < 4 {
+            parts.append("in \(type(of: superlayer)) \(Self.describe(superlayer.bounds))\(superlayer.delegate.map { " of \(type(of: $0))" } ?? "")")
+            current = superlayer.superlayer
+            depth += 1
+        }
+        if let renderSize { parts.append("render size \(renderSize.width)×\(renderSize.height)") }
+        return parts.joined(separator: ", ")
+    }
+
+    private static func describe(_ rect: CGRect) -> String {
+        "\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))×\(Int(rect.height))"
+    }
     var rendererStatus: String {
         switch layer.sampleBufferRenderer.status {
         case .rendering: "rendering"
@@ -317,6 +344,8 @@ extension PictureInPicture: AVPictureInPictureSampleBufferPlaybackDelegate {
         _ controller: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions
     ) {
         // The frames keep their size; the floating window scales them (see `PictureFrames.lastSize`).
+        let width = Int(newRenderSize.width), height = Int(newRenderSize.height)
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.renderSize = (width, height) } }
     }
 
     nonisolated func pictureInPictureController(

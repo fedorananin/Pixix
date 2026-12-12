@@ -184,6 +184,33 @@ extension PlayerWindowController {
                     }
                 }
             }
+        case "video-pip-live":
+            // The real floating window, which goes on the screen: only when the person at the machine allowed it
+            // with PIXIX_ALLOW_PIP=1. Prints where the layer is and how large, then brings the video back.
+            guard let video = self as? VideoPlayerWindowController,
+                  ProcessInfo.processInfo.environment["PIXIX_ALLOW_PIP"] == "1"
+            else {
+                print("video-pip-live needs PIXIX_ALLOW_PIP=1: it puts the floating window on the screen")
+                return done()
+            }
+            after(1.0) { [self] in
+                let picture = video.makePictureInPicture()
+                print("window's video view \(Int(video.window?.contentView?.bounds.width ?? 0))×\(Int(video.window?.contentView?.bounds.height ?? 0)), before: \(picture.layerReport)")
+                picture.startForDiagnostics()
+                @MainActor func report(_ step: Int) {
+                    print("after \(step) s: floating \(picture.isFloating), \(picture.framesShown) frames, \(picture.layerReport)")
+                    if step < 4 {
+                        after(1.0) { report(step + 1) }
+                    } else {
+                        picture.stop()
+                        after(1.5) { [self] in
+                            print("stopped: floating \(picture.isFloating), \(picture.layerReport), playing \(!session.isPaused)")
+                            done()
+                        }
+                    }
+                }
+                after(1.0) { report(1) }
+            }
         case "video-menu":
             guard let video = self as? VideoPlayerWindowController else { return done() }
             after(1.0) {

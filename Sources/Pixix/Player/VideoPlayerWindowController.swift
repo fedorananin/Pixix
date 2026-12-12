@@ -51,7 +51,8 @@ final class VideoView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         frameLayer.frame = bounds
-        pictureLayer?.frame = bounds
+        // Only while it is ours: the floating window may take the layer itself and size it to fit there.
+        if let pictureLayer, pictureLayer.superlayer === layer { pictureLayer.frame = bounds }
         CATransaction.commit()
         scheduleResize()
     }
