@@ -740,9 +740,9 @@ final class CaptureScreenController: NSObject, CanvasToolHandler, CanvasViewDele
         let code = Int(event.keyCode)
         switch code {
         case kVK_Escape:
-            requestCancel()
+            if model.isChoosingSound { cancelRecordingSetup() } else { requestCancel() }
         case kVK_Return, kVK_ANSI_KeypadEnter:
-            copyImage()
+            if model.isChoosingSound { startRecording() } else { copyImage() }
         case kVK_Delete, kVK_ForwardDelete:
             if let document = editor?.document, let layer = document.activeLayer, !layer.isLocked {
                 document.removeLayer(layer.id)
@@ -859,24 +859,41 @@ final class CaptureScreenController: NSObject, CanvasToolHandler, CanvasViewDele
         }
     }
 
-    /// Records the live screen inside the selection, from the moment the overlay is gone. Markup belongs to the
-    /// frozen picture and cannot be recorded, so a selection with markup is not recorded until it is undone.
-    /// A scripted run records the frozen picture into `folder` instead.
-    func record(into folder: URL? = nil) {
-        guard let selection else { return }
+    /// Record: the row under the selection turns into a choice of sound, with a button that starts. Markup
+    /// belongs to the frozen picture and cannot be recorded, so a selection with markup is not recorded until it
+    /// is undone.
+    func record() {
+        guard selection != nil else { return }
         guard !hasMarkup else {
             showToast("Markup cannot be recorded. Undo it first, or copy the screenshot.")
             return
         }
+        model.hint = nil
+        model.isChoosingSound = true
+    }
+
+    func cancelRecordingSetup() {
+        model.hint = nil
+        model.isChoosingSound = false
+    }
+
+    /// Records the live screen inside the selection with the sound chosen, from the moment the overlay is gone.
+    /// A scripted run records the frozen picture into `folder` instead, and remembers no choice.
+    func startRecording(into folder: URL? = nil) {
+        guard let selection, !hasMarkup else { return }
         let shot = shot, unattended = session.isUnattended
         let folder = folder ?? Settings.shared.captureFolder
+        var options = Settings.shared.recordingOptions
+        options.recordsSound = model.recordsSound
+        options.recordsMicrophone = model.recordsMicrophone
+        if !unattended { Settings.shared.recordingOptions = options }
         session.end()
         Task {
             // The overlay takes a moment to leave the screen; without the wait the recording would open on it.
             if !unattended { try? await Task.sleep(for: .milliseconds(250)) }
             do {
                 try await ScreenRecorder.shared.start(
-                    shot: shot, selection: selection, folder: folder, options: Settings.shared.recordingOptions, unattended: unattended
+                    shot: shot, selection: selection, folder: folder, options: options, unattended: unattended
                 )
             } catch {
                 guard !unattended else { return print("recording failed: \(error.localizedDescription)") }

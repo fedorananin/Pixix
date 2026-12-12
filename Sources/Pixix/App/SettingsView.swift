@@ -177,14 +177,6 @@ final class SettingsModel {
         didSet { Settings.shared.recordingOptions.format = recordingFormat }
     }
 
-    var recordsSound = Settings.shared.recordingOptions.recordsSound {
-        didSet { Settings.shared.recordingOptions.recordsSound = recordsSound }
-    }
-
-    var recordsMicrophone = Settings.shared.recordingOptions.recordsMicrophone {
-        didSet { Settings.shared.recordingOptions.recordsMicrophone = recordsMicrophone }
-    }
-
     var recordingShowsClicks = Settings.shared.recordingOptions.showsClicks {
         didSet { Settings.shared.recordingOptions.showsClicks = recordingShowsClicks }
     }
@@ -387,12 +379,10 @@ struct SettingsView: View {
         }
         if model.showsScreenshotOptions {
             Section("Screen Recording") {
-                note("Select a part of the screen, then press the record button beside it. The menu bar icon turns into a Stop button; the screenshot shortcut stops the recording too.")
+                note("Select a part of the screen and press the record button under it, then choose whether to record the Mac’s sound and the microphone. A red frame shows what is being recorded, with a Stop button beside it; the menu bar icon and the screenshot shortcut stop the recording too. With both sounds, the video gets three sound tracks: the two mixed, which players play, then each on its own.")
                 Picker("Format", selection: $model.recordingFormat) {
                     ForEach(RecordingOptions.Format.allCases) { Text($0.title).tag($0) }
                 }
-                Toggle("Record the sound of the Mac", isOn: $model.recordsSound)
-                Toggle("Record the microphone", isOn: $model.recordsMicrophone)
                 Toggle("Show clicks", isOn: $model.recordingShowsClicks)
                 Toggle("Open the recording when it stops", isOn: $model.opensRecordings)
             }

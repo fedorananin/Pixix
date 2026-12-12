@@ -112,6 +112,12 @@ final class CaptureModel {
     var isBusy = false
     /// Changes whenever the selection's own undo list does, so the Undo button follows it.
     var selectionRevision = 0
+    /// Record was pressed: the row under the selection asks what sound to record before it starts.
+    var isChoosingSound = false
+    /// The sound of the next recording, as the last one had it. Written back to Settings only when a recording
+    /// starts, so a model made for a picture changes nothing.
+    var recordsSound = Settings.shared.recordingOptions.recordsSound
+    var recordsMicrophone = Settings.shared.recordingOptions.recordsMicrophone
 
     func tool(of group: CaptureToolGroup) -> ToolKind {
         chosen[group] ?? group.tools[0]

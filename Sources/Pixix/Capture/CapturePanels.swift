@@ -245,12 +245,36 @@ struct CaptureActionsView: View {
                     .fixedSize()
                     .padding(.horizontal, 8)
             }
-            button("record.circle", "Record the Screen in This Frame") { screen.record() }
-            button("square.and.pencil", "Open in the Editor (⌘E)") { screen.openInEditor() }
-            button("text.viewfinder", "Copy the Text (⇧⌘C)", isEnabled: !model.isBusy) { screen.copyText() }
-            button("square.and.arrow.down", "Save to \(screen.saveFolderName) (⌘S) · Save As (⇧⌘S)") { screen.save() }
-            button("doc.on.doc", "Copy (⌘C or Return)") { screen.copyImage() }
-            button("xmark", "Close (Esc)") { screen.cancel() }
+            if model.isChoosingSound {
+                button("chevron.backward", "Back (Esc)") { screen.cancelRecordingSetup() }
+                SoundChoice(symbol: "speaker.wave.2.fill", offSymbol: "speaker.slash.fill", title: "Mac Sound", isOn: $model.recordsSound)
+                    .hint("Record what the Mac plays", in: "actions", model)
+                SoundChoice(symbol: "mic.fill", offSymbol: "mic.slash.fill", title: "Microphone", isOn: $model.recordsMicrophone)
+                    .hint("Record the microphone", in: "actions", model)
+                Button { screen.startRecording() } label: {
+                    HStack(spacing: 6) {
+                        Circle().fill(.white).frame(width: 8, height: 8)
+                        Text(verbatim: "Record")
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(Color.red.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 4)
+                .accessibilityLabel("Start Recording")
+                .hint(soundSummary + " · Return", in: "actions", model)
+            } else {
+                button("record.circle", "Record the Screen in This Frame") { screen.record() }
+                button("square.and.pencil", "Open in the Editor (⌘E)") { screen.openInEditor() }
+                button("text.viewfinder", "Copy the Text (⇧⌘C)", isEnabled: !model.isBusy) { screen.copyText() }
+                button("square.and.arrow.down", "Save to \(screen.saveFolderName) (⌘S) · Save As (⇧⌘S)") { screen.save() }
+                button("doc.on.doc", "Copy (⌘C or Return)") { screen.copyImage() }
+                button("xmark", "Close (Esc)") { screen.cancel() }
+            }
         }
         .padding(5)
         .background(panelColor, in: RoundedRectangle(cornerRadius: 10))
@@ -259,6 +283,41 @@ struct CaptureActionsView: View {
 
     private func button(_ symbol: String, _ help: String, isEnabled: Bool = true, action: @escaping () -> Void) -> some View {
         PanelButton(symbol: symbol, isEnabled: isEnabled, help: help, action: action).hint(help, in: "actions", model)
+    }
+
+    private var soundSummary: String {
+        switch (model.recordsSound, model.recordsMicrophone) {
+        case (true, true): "Start recording with the Mac’s sound and the microphone"
+        case (true, false): "Start recording with the Mac’s sound"
+        case (false, true): "Start recording with the microphone"
+        case (false, false): "Start recording without sound"
+        }
+    }
+}
+
+/// A sound source to record or not: a symbol and its name, lit while it is on.
+private struct SoundChoice: View {
+    let symbol: String
+    let offSymbol: String
+    let title: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Button { isOn.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isOn ? symbol : offSymbol).frame(width: 16)
+                Text(verbatim: title)
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.white.opacity(isOn ? 1 : 0.5))
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(isOn ? Color.accentColor.opacity(0.8) : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(isOn ? "On" : "Off")
     }
 }
 

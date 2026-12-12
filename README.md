@@ -207,12 +207,17 @@ Pixix out of the menu bar: while screenshots or the color picker are on, Pixix t
 ### Recording the screen
 
 Select a part of the screen as for a screenshot and press the record button, the first one in the panel under
-the selection. The overlay goes and the live screen inside the frame is recorded, pointer and clicks included.
-The menu bar icon becomes a red Stop button; a click on it, or the screenshot shortcut, stops the recording. The
-video lands in the screenshots folder as `Screen Recording <date>.mp4` and opens in the video player, where
-`⇧⌘E` trims it or turns it into a GIF. **Settings › Screenshots › Screen Recording** chooses H.264 or HEVC, the
-sound of the Mac and the microphone, and whether clicks show. Markup cannot be recorded: a selection with
-markup on it says so instead.
+the selection. The panel then asks what sound to record: **Mac Sound**, **Microphone**, both or neither; it
+remembers the choice for next time. **Record** (or `Return`) starts. The overlay goes and the live screen inside
+the frame is recorded, pointer and clicks included. A red frame marks the part being recorded, and a small panel
+beside it shows the time and a **Stop** button; neither appears in the video. The menu bar icon and the
+screenshot shortcut stop the recording too. The video lands in the screenshots folder as
+`Screen Recording <date>.mp4` and opens in the video player, where `⇧⌘E` trims it or turns it into a GIF.
+
+With both sounds the video has three sound tracks: the two mixed, which is what every player plays, then the
+Mac's sound and the microphone each on its own, for a video editor that wants to treat the voice apart. With one
+sound there is one track. **Settings › Screenshots › Screen Recording** chooses H.264 or HEVC and whether clicks
+show. Markup cannot be recorded: a selection with markup on it says so instead.
 
 ## Color picker
 

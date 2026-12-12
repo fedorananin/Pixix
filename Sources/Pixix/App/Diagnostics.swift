@@ -100,8 +100,20 @@ extension ViewerWindowController {
         case "capture-save":
             runCaptureSaveScript(done: done)
             return
-        case "capture-record":
-            runCaptureRecordScript(done: done)
+        case "capture-record", "capture-record-mac":
+            runCaptureRecordScript(name, done: done)
+            return
+        case "capture-record-setup":
+            // Record pressed: the row under the selection asks for the sound. The snapshot is of the overlay.
+            guard let (screen, size) = beginScriptedCapture() else { break }
+            screen.toolMouseDown(at: CGPoint(x: size.width * 0.2, y: size.height * 0.2), event: Self.mouse(.leftMouseDown))
+            screen.toolMouseDragged(to: CGPoint(x: size.width * 0.75, y: size.height * 0.6), event: Self.mouse(.leftMouseDragged))
+            screen.toolMouseUp(at: CGPoint(x: size.width * 0.75, y: size.height * 0.6), event: Self.mouse(.leftMouseUp))
+            screen.record()
+            screen.model.recordsSound = true
+            screen.model.recordsMicrophone = false
+            print("choosing sound: \(screen.model.isChoosingSound)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { done() }
             return
         case "rotate-undo":
             runRotateUndoScript(done: done)
@@ -388,32 +400,55 @@ extension ViewerWindowController {
     /// Selects a part of the picture and presses Record, as on the screen, then stops the recording a second
     /// later. The stand-in recorder writes the frozen picture as a video into a `captured` folder beside the
     /// picture; the screen itself is never recorded. Before that, a selection with markup must be refused.
-    private func runCaptureRecordScript(done: @escaping @MainActor () -> Void) {
+    static func mouse(_ type: NSEvent.EventType) -> NSEvent {
+        NSEvent.mouseEvent(
+            with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1
+        )!
+    }
+
+    /// Record with markup must say no; without it, Record asks for the sound, and the recording, of the frozen
+    /// picture and made-up sound, goes into a `captured` folder beside the picture. `capture-record` records both
+    /// sounds, `capture-record-mac` the Mac's alone. Prints where the frame and the Stop button would go and what
+    /// is in the file; the snapshot is of the Stop button.
+    private func runCaptureRecordScript(_ name: String, done: @escaping @MainActor () -> Void) {
         guard let url = currentURL, let (screen, size) = beginScriptedCapture() else { return done() }
         let folder = url.deletingLastPathComponent().appendingPathComponent("captured", isDirectory: true)
-        func event(_ type: NSEvent.EventType) -> NSEvent {
-            NSEvent.mouseEvent(
-                with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: 1
-            )!
-        }
         func drag(_ from: CGPoint, _ to: CGPoint) {
-            screen.toolMouseDown(at: from, event: event(.leftMouseDown))
-            screen.toolMouseDragged(to: to, event: event(.leftMouseDragged))
-            screen.toolMouseUp(at: to, event: event(.leftMouseUp))
+            screen.toolMouseDown(at: from, event: Self.mouse(.leftMouseDown))
+            screen.toolMouseDragged(to: to, event: Self.mouse(.leftMouseDragged))
+            screen.toolMouseUp(at: to, event: Self.mouse(.leftMouseUp))
         }
         drag(CGPoint(x: size.width * 0.2, y: size.height * 0.2), CGPoint(x: size.width * 0.61, y: size.height * 0.53))
         print("selection: \(screen.selection.map { "\(Int($0.width))×\(Int($0.height)) px" } ?? "none")")
         // An arrow on the selection: Record must say no and leave the overlay up.
         screen.choose(.arrow, in: .arrow)
         drag(CGPoint(x: size.width * 0.3, y: size.height * 0.3), CGPoint(x: size.width * 0.5, y: size.height * 0.45))
-        screen.record(into: folder)
-        print("with markup: \(CaptureAgent.shared.session == nil ? "recorded" : "refused, overlay still up"), recording \(ScreenRecorder.shared.isRecording)")
+        screen.record()
+        print("with markup: \(screen.model.isChoosingSound ? "asks for the sound" : "refused"), overlay \(CaptureAgent.shared.session == nil ? "gone" : "still up")")
         screen.undo()
-        screen.record(into: folder)
-        wait(for: { ScreenRecorder.shared.isRecording }) {
+        screen.record()
+        print("without markup: \(screen.model.isChoosingSound ? "asks for the sound" : "refused")")
+        screen.model.recordsSound = true
+        screen.model.recordsMicrophone = name == "capture-record"
+        screen.startRecording(into: folder)
+        wait(for: { ScreenRecorder.shared.isRecording }) { [self] in
             print("recording: \(ScreenRecorder.shared.isRecording), overlay \(CaptureAgent.shared.session == nil ? "gone" : "still up")")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            if let indicator = ScreenRecorder.shared.indicator {
+                let part = indicator.frameRect.insetBy(dx: 3, dy: 3)
+                let place = indicator.controlsRect.maxY <= part.minY ? "under" : indicator.controlsRect.minY >= part.maxY ? "over" : "inside"
+                print("frame \(Int(indicator.frameRect.width))×\(Int(indicator.frameRect.height)) pt around the part, Stop button \(place) it, on screen: \(!indicator.windowNumbers.isEmpty)")
+                // The Stop button, out of sight, for the snapshot.
+                let panel = NSPanel(contentRect: CGRect(origin: CGPoint(x: -30000, y: -30000), size: indicator.controlsRect.size), styleMask: [.borderless], backing: .buffered, defer: false)
+                panel.isReleasedWhenClosed = false
+                panel.backgroundColor = .black
+                panel.alphaValue = 0
+                panel.ignoresMouseEvents = true
+                panel.contentView = NSHostingView(rootView: RecordingControlsView(model: indicator.model) {})
+                panel.orderBack(nil)
+                scenarioWindow = panel
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                 ScreenRecorder.shared.stop { result in
                     switch result {
                     case let .success(file):
@@ -422,9 +457,19 @@ extension ViewerWindowController {
                         Task {
                             let asset = AVURLAsset(url: file)
                             let seconds = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 0
-                            let track = try? await asset.loadTracks(withMediaType: .video).first
-                            let frame = try? await track?.load(.naturalSize)
-                            print(String(format: "duration %.1f s, frame %@", seconds, frame.map { "\(Int($0.width))×\(Int($0.height))" } ?? "none"))
+                            print(String(format: "duration %.1f s", seconds))
+                            for track in (try? await asset.load(.tracks)) ?? [] {
+                                let enabled = (try? await track.load(.isEnabled)) ?? false
+                                var what = track.mediaType.rawValue
+                                if track.mediaType == .video, let size = try? await track.load(.naturalSize) {
+                                    what += " \(Int(size.width))×\(Int(size.height))"
+                                }
+                                if let format = try? await track.load(.formatDescriptions).first,
+                                   let basic = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee {
+                                    what += " \(Int(basic.mSampleRate)) Hz, \(basic.mChannelsPerFrame) ch"
+                                }
+                                print("  track \(track.trackID): \(what), \(enabled ? "plays" : "alternative")")
+                            }
                             done()
                         }
                     case let .failure(error):
