@@ -13,6 +13,9 @@ final class PictureFrames: @unchecked Sendable {
     private let lock = NSLock()
     private var wrapped: [(surface: IOSurface, buffer: CVPixelBuffer, format: CMVideoFormatDescription)] = []
     private var shown = 0
+    /// The size of the frames sent so far. The floating window keeps to the size it started with and shows a
+    /// frame of another size unscaled, a corner of it; a new size starts the layer afresh.
+    private var lastSize: (width: Int, height: Int)?
 
     init(renderer: AVSampleBufferVideoRenderer) {
         self.renderer = renderer
@@ -45,7 +48,9 @@ final class PictureFrames: @unchecked Sendable {
                 Unmanaged.passUnretained(kCFBooleanTrue).toOpaque()
             )
         }
-        if renderer.status == .failed { renderer.flush() }
+        let size = (IOSurfaceGetWidth(unsafeBitCast(surface, to: IOSurfaceRef.self)), IOSurfaceGetHeight(unsafeBitCast(surface, to: IOSurfaceRef.self)))
+        if renderer.status == .failed || (lastSize.map { $0 != size } ?? false) { renderer.flush() }
+        lastSize = size
         renderer.enqueue(sample)
         shown += 1
     }
@@ -122,8 +127,6 @@ final class PictureInPicture: NSObject {
     /// True from the moment the frames go to `layer` until they come back to the window.
     private(set) var isActive = false
     var onChange: (() -> Void)?
-    /// The size in pixels the floating window shows the video at.
-    var onRenderSize: ((Int, Int) -> Void)?
     var onSetPlaying: ((Bool) -> Void)?
     var onSkip: ((Double) -> Void)?
     /// The floating window's button that brings the video back to the player window.
@@ -313,8 +316,7 @@ extension PictureInPicture: AVPictureInPictureSampleBufferPlaybackDelegate {
     nonisolated func pictureInPictureController(
         _ controller: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions
     ) {
-        let width = Int(newRenderSize.width), height = Int(newRenderSize.height)
-        DispatchQueue.main.async { MainActor.assumeIsolated { self.onRenderSize?(width, height) } }
+        // The frames keep their size; the floating window scales them (see `PictureFrames.lastSize`).
     }
 
     nonisolated func pictureInPictureController(

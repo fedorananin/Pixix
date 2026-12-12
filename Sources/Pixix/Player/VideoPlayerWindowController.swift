@@ -188,7 +188,8 @@ final class VideoPlayerWindowController: PlayerWindowController {
         videoView.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(videoView)
         videoView.onPixelSize = { [weak self] width, height in
-            // While the video floats, its window sets the size.
+            // While the video floats, the frames keep the size they had: the floating window scales them itself
+            // and does not follow a change of their size.
             guard let self, pictureInPicture?.isActive != true else { return }
             session.resize(width: width, height: height)
         }
@@ -573,7 +574,6 @@ final class VideoPlayerWindowController: PlayerWindowController {
         let picture = PictureInPicture(player: session.id)
         videoView.pictureLayer = picture.layer
         picture.onChange = { [weak self] in self?.pictureInPictureChanged() }
-        picture.onRenderSize = { [weak self] width, height in self?.drawForFloatingWindow(width: width, height: height) }
         picture.onSetPlaying = { [weak self] playing in self?.session.setPaused(!playing) }
         picture.onSkip = { [weak self] seconds in self?.model.jump(by: seconds) }
         picture.onRestore = { [weak self] in
@@ -601,17 +601,6 @@ final class VideoPlayerWindowController: PlayerWindowController {
         updateControls()
         updateMessage()
         updateSubtitlePosition()
-    }
-
-    /// The floating window shows the video at this many pixels; the service draws that, at the video's proportions.
-    private func drawForFloatingWindow(width: Int, height: Int) {
-        guard pictureInPicture?.isActive == true, width >= 16, height >= 16 else { return }
-        var size = CGSize(width: width, height: height)
-        if let video = session.videoSize, video.width > 0, video.height > 0 {
-            let fit = min(size.width / video.width, size.height / video.height)
-            size = CGSize(width: video.width * fit, height: video.height * fit)
-        }
-        session.resize(width: Int(size.width.rounded()), height: Int(size.height.rounded()))
     }
 
     override func windowWillClose(_ notification: Notification) {
