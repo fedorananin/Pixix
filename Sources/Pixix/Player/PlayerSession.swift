@@ -78,6 +78,8 @@ final class PlayerSession {
     @ObservationIgnored private var started = false
     /// The service has the player: commands and sizes can go to it.
     @ObservationIgnored private var isOpen = false
+    /// The service holds a message of ours while the player plays, which keeps it at the app's priority.
+    @ObservationIgnored private var isHeld = false
     @ObservationIgnored private var pendingSize: (width: Int, height: Int)?
     @ObservationIgnored private var lastSize: (width: Int, height: Int)?
 
@@ -88,6 +90,16 @@ final class PlayerSession {
         if isUnattendedRun {
             // A run from the terminal makes no sound at the machine it runs on.
             options["ao"] = "null"
+        }
+        // PIXIX_MPV_LOG=/path/to/file makes mpv write a detailed log there: dropped frames, the decoder it chose.
+        if let log = ProcessInfo.processInfo.environment["PIXIX_MPV_LOG"], !log.isEmpty {
+            options["log-file"] = log
+            options["msg-level"] = "all=v"
+        }
+        // PIXIX_MPV_OPTIONS="name=value,name=value" passes options to mpv, to try one without a rebuild.
+        for pair in (ProcessInfo.processInfo.environment["PIXIX_MPV_OPTIONS"] ?? "").split(separator: ",") {
+            let parts = pair.split(separator: "=", maxSplits: 1)
+            if parts.count == 2 { options[String(parts[0])] = String(parts[1]) }
         }
         options["volume"] = options["volume"] ?? String(Int(Settings.shared.playerVolume))
         volume = Double(options["volume"] ?? "100") ?? 100
@@ -106,7 +118,7 @@ final class PlayerSession {
         let options = options
         let id = id
         let failure: String? = await withCheckedContinuation { continuation in
-            service.open(player: id, options: options) { continuation.resume(returning: $0) }
+            service.open(player: id, options: options) { @Sendable failure in continuation.resume(returning: failure) }
         }
         trace("player \(id) started\(failure.map { ": \($0)" } ?? "")")
         if let failure {
@@ -128,6 +140,7 @@ final class PlayerSession {
 
     func close() {
         guard started else { return }
+        isHeld = false
         PlayerConnection.shared.service?.close(player: id)
         FrameRouter.shared.detach(player: id)
         PlayerConnection.shared.unregister(id)
@@ -180,6 +193,19 @@ final class PlayerSession {
     func setPaused(_ paused: Bool) {
         isPaused = paused
         command("set", "pause", paused ? "yes" : "no")
+        updateHold()
+    }
+
+    /// Asks the service to keep the app's priority while something plays, and lets it go when nothing does.
+    private func updateHold() {
+        let wanted = isOpen && !isPaused && !isAtEnd
+        guard wanted != isHeld, let service = PlayerConnection.shared.service else { return }
+        isHeld = wanted
+        if wanted {
+            service.hold(player: id) { @Sendable in }
+        } else {
+            service.release(player: id)
+        }
     }
 
     /// Seeks to a time. A drag of the bar seeks to keyframes as it goes and exactly when it lets go.
@@ -255,7 +281,7 @@ final class PlayerSession {
         lastSize = (width, height)
         let id = id
         trace("player \(id) resized to \(width)×\(height)")
-        PlayerConnection.shared.service?.resize(player: id, width: width, height: height) { surfaces, generation in
+        PlayerConnection.shared.service?.resize(player: id, width: width, height: height) { @Sendable surfaces, generation in
             FrameRouter.shared.setSurfaces(player: id, generation: generation, surfaces: surfaces)
         }
     }
@@ -284,6 +310,7 @@ final class PlayerSession {
         serviceCrashed = true
         started = false
         isOpen = false
+        isHeld = false
         queuedCommands = []
         // A new service needs to be told the size again.
         pendingSize = lastSize
@@ -315,6 +342,7 @@ final class PlayerSession {
         case let .failure(message):
             trace("player: \(message)")
         }
+        updateHold()
     }
 
     private func apply(_ name: String, _ value: PlayerValue) {

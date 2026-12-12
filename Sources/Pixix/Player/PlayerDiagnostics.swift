@@ -73,6 +73,29 @@ extension PlayerWindowController {
                     }
                 }
             }
+        case "video-smooth":
+            // Counts the frames that reach the window over five seconds of playback and how evenly they come.
+            after(1.0) { [self] in
+                FrameRouter.shared.startCounting(player: session.id)
+                let start = session.position
+                after(5.0) { [self] in
+                    let times = FrameRouter.shared.stopCounting(player: session.id)
+                    let played = session.position - start
+                    let gaps = zip(times.dropFirst(), times).map { ($0 - $1) * 1000 }.sorted()
+                    let expected = (session.frameRate ?? 0) * played
+                    if gaps.isEmpty {
+                        print("no frames arrived")
+                    } else {
+                        let nominal = 1000 / (session.frameRate ?? 60)
+                        let late = gaps.filter { $0 > nominal * 1.5 }.count
+                        print(String(format: "%d frames in %.2f s of video at %.3g fps (%.0f expected); gaps ms: median %.1f, 95%% %.1f, max %.1f; %d gaps over 1.5 frames",
+                                     times.count, played, session.frameRate ?? 0, expected, gaps[gaps.count / 2],
+                                     gaps[min(gaps.count - 1, gaps.count * 95 / 100)], gaps.last!, late))
+                    }
+                    printState("after")
+                    done()
+                }
+            }
         case "video-convert", "audio-convert":
             after(0.8) { [self] in runConversionScript(done: done) }
         case "video-crash", "audio-crash":

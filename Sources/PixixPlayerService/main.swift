@@ -57,6 +57,15 @@ final class ServiceHost: NSObject, PlayerServiceProtocol, @unchecked Sendable {
         player.resize(width: width, height: height, reply: reply)
     }
 
+    func hold(player id: Int, reply: @escaping () -> Void) {
+        guard let player = player(id) else { return reply() }
+        player.hold(reply)
+    }
+
+    func release(player id: Int) {
+        player(id)?.release()
+    }
+
     func close(player id: Int) {
         lock.lock()
         let player = players.removeValue(forKey: id)

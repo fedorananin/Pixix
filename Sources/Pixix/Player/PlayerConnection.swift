@@ -23,8 +23,11 @@ final class PlayerConnection {
 
     var service: PlayerServiceProtocol? {
         let connection = connection ?? connect()
-        return connection.remoteObjectProxyWithErrorHandler { error in
-            trace("player service: \(error.localizedDescription)")
+        // XPC calls this on a queue of its own, for instance when the service dies with a message of ours
+        // unanswered: a closure that belonged to the main actor would stop the app there.
+        return connection.remoteObjectProxyWithErrorHandler { @Sendable error in
+            let message = error.localizedDescription
+            DispatchQueue.main.async { MainActor.assumeIsolated { trace("player service: \(message)") } }
         } as? PlayerServiceProtocol
     }
 
@@ -109,6 +112,8 @@ final class FrameRouter: @unchecked Sendable {
         var generation: Int
         var surfaces: [IOSurface]
         var announced = false
+        /// When each frame arrived, while a diagnostic run is counting.
+        var arrivals: [CFTimeInterval]?
     }
     private var routes: [Int: Route] = [:]
     private let lock = NSLock()
@@ -139,8 +144,24 @@ final class FrameRouter: @unchecked Sendable {
         return routes[player]?.layer.contents as? IOSurface
     }
 
+    /// Starts noting when frames arrive, for the `video-smooth` scenario; `stopCounting` hands the times over.
+    func startCounting(player: Int) {
+        lock.lock()
+        routes[player]?.arrivals = []
+        lock.unlock()
+    }
+
+    func stopCounting(player: Int) -> [CFTimeInterval] {
+        lock.lock()
+        defer { lock.unlock() }
+        let arrivals = routes[player]?.arrivals ?? []
+        routes[player]?.arrivals = nil
+        return arrivals
+    }
+
     func show(player: Int, generation: Int, surface: Int) {
         lock.lock()
+        if routes[player]?.arrivals != nil { routes[player]?.arrivals?.append(CACurrentMediaTime()) }
         guard let route = routes[player], route.generation == generation, route.surfaces.indices.contains(surface) else {
             lock.unlock()
             return

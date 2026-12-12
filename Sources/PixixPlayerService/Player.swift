@@ -62,7 +62,27 @@ final class Player: @unchecked Sendable {
     }
 
     /// Creates mpv with the app's options on top of the service's own. Returns why it failed, or nil.
+    ///
+    /// mpv is made on a thread of the highest priority, because every thread it starts takes the priority of the
+    /// thread that started it, and its clock lives in those threads' timed waits. The service plays on its own,
+    /// between messages from the app, and macOS lets the timers of a process like that fire up to a tenth of a
+    /// second late to save power, but not those of a user-interactive thread. Made on the XPC queue, mpv woke too
+    /// late for frame after frame, found them overdue and dropped them, and video played at a stuttering 10 to 30
+    /// frames a second whatever its own rate.
     func start(options: [String: String]) -> String? {
+        var failure: String?
+        let finished = DispatchSemaphore(value: 0)
+        let thread = Thread { [self] in
+            failure = startHere(options: options)
+            finished.signal()
+        }
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        finished.wait()
+        return failure
+    }
+
+    private func startHere(options: [String: String]) -> String? {
         if let error = Self.loadLibrary() { return error }
         guard let handle = mpvAPI.create() else { return "mpv could not be created." }
         mpv = handle
@@ -350,9 +370,32 @@ final class Player: @unchecked Sendable {
         _ = force
     }
 
+    // MARK: Priority
+
+    private let holdLock = NSLock()
+    private var held: (() -> Void)?
+
+    /// Keeps the app's message unanswered, and with it the app's priority, until `release`.
+    func hold(_ reply: @escaping () -> Void) {
+        let previous = holdLock.withLock {
+            defer { held = reply }
+            return held
+        }
+        previous?()
+    }
+
+    func release() {
+        let reply = holdLock.withLock {
+            defer { held = nil }
+            return held
+        }
+        reply?()
+    }
+
     // MARK: Closing
 
     func close() {
+        release()
         guard !closed else { return }
         renderQueue.sync {
             closed = true

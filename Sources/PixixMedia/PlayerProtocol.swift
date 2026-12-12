@@ -15,6 +15,12 @@ public let playerServiceName = "me.fedorananin.pixix.player"
     /// and a number that the frames drawn into them will carry.
     func resize(player: Int, width: Int, height: Int, reply: @escaping ([IOSurface], Int) -> Void)
     func close(player: Int)
+    /// Keeps the service at the app's priority while the player plays. A service runs at the priority of the app
+    /// only while it holds a message from it; between messages macOS counts it as background work, slows its
+    /// timers and gives it the CPU last, and video stutters. The service holds this one, unanswered, until the
+    /// player pauses (`release`), closes or is held again.
+    func hold(player: Int, reply: @escaping () -> Void)
+    func release(player: Int)
 }
 
 /// What the player service tells the app.

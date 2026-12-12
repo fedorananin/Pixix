@@ -310,6 +310,7 @@ $APP --snapshot out.png --edit --demo meme photo.jpg    # a picture of the edito
 $APP --snapshot out.png --demo capture photo.jpg        # the screenshot overlay, with the picture standing in for the screen
 $APP --snapshot out.png --demo picker photo.jpg         # the color picker's magnifier, on the same stand-in
 $APP --snapshot out.png --demo capture-record photo.jpg # a recording of the stand-in, into a captured folder beside it
+$APP --snapshot out.png --demo video-smooth movie.mp4   # how many frames reach the window, and how evenly
 $APP --snapshot out.png --demo video movie.mkv          # the video player, a few seconds into the file, silent
 $APP --snapshot out.png --demo audio song.flac          # the same for the audio player
 $APP --background                                       # with screenshots switched on: start in the menu bar, with no window
