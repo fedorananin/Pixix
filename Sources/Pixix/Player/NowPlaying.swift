@@ -85,9 +85,14 @@ final class NowPlaying {
               Date().timeIntervalSince(lastArtworkTry) > 1 else { return }
         lastArtworkTry = Date()
         guard let image = player.session.currentFrame() else { return }
+        artwork = (file, Self.artwork(image))
+    }
+
+    /// macOS asks for the picture on a queue of its own. A closure written inside this main-actor class would be
+    /// main-actor too, and Swift stops the app when it runs anywhere else; this one is made outside it.
+    nonisolated static func artwork(_ image: CGImage) -> MPMediaItemArtwork {
         let size = CGSize(width: image.width, height: image.height)
-        let item = MPMediaItemArtwork(boundsSize: size) { _ in NSImage(cgImage: image, size: size) }
-        artwork = (file, item)
+        return MPMediaItemArtwork(boundsSize: size) { _ in NSImage(cgImage: image, size: size) }
     }
 
     // MARK: Commands

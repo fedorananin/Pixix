@@ -17,7 +17,16 @@ extension PlayerWindowController {
         case "video", "audio":
             after(1.2) { [self] in
                 printState("after 1.2 s")
-                done()
+                guard model.kind == .audio, let frame = session.currentFrame() else { return done() }
+                // macOS asks Now Playing's artwork for its picture off the main thread; ask it the same way.
+                let artwork = NowPlaying.artwork(frame)
+                DispatchQueue.global().async {
+                    let size = artwork.image(at: CGSize(width: 300, height: 300))?.size ?? .zero
+                    DispatchQueue.main.async {
+                        print("artwork asked for off the main thread: \(Int(size.width))×\(Int(size.height))")
+                        done()
+                    }
+                }
             }
         case "video-keys":
             let presses: [(String, UInt16, NSEvent.ModifierFlags)] = [
