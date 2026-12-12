@@ -328,7 +328,11 @@ struct PlaylistView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
         }
-        .background(isOverlay ? AnyShapeStyle(.ultraThickMaterial) : AnyShapeStyle(.clear))
+        // Over the video the list runs the whole height of the window, up under the transparent title bar;
+        // its rows keep below the bar.
+        .background {
+            if isOverlay { Rectangle().fill(.ultraThickMaterial).ignoresSafeArea() }
+        }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             Self.loadURLs(providers) { model.add($0) }
             return true

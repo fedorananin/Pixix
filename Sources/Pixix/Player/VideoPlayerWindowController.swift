@@ -118,6 +118,10 @@ final class VideoPlayerWindowController: PlayerWindowController {
     private var messageHost: NSHostingView<AnyView>!
     private var flashHost: NSHostingView<AnyView>!
     private var controlsTrailing: NSLayoutConstraint!
+    /// The window's title, drawn by the window itself over the middle of the picture beside the playlist; the
+    /// system would center it over the whole width, under the list.
+    private let titleLabel = NSTextField(labelWithString: "Pixix")
+    private var titleTrailing: NSLayoutConstraint!
     private var hideTimer: Timer?
     private var hasSized = false
     private var isFullScreen = false
@@ -131,6 +135,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
             backing: .buffered, defer: false
         )
         window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = .black
         window.isReleasedWhenClosed = false
@@ -173,6 +178,35 @@ final class VideoPlayerWindowController: PlayerWindowController {
             content.addSubview(view)
         }
         playlistHost.wantsLayer = true
+
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.font = .titleBarFont(ofSize: NSFont.systemFontSize)
+        titleLabel.textColor = NSColor(white: 1, alpha: 0.85)
+        titleLabel.lineBreakMode = .byTruncatingMiddle
+        titleLabel.alignment = .center
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        content.addSubview(titleLabel)
+        // The band of the title bar: from the top of the window to where the safe area starts.
+        let titleBand = NSLayoutGuide()
+        content.addLayoutGuide(titleBand)
+        // The picture that is not under the playlist.
+        let visible = NSLayoutGuide()
+        content.addLayoutGuide(visible)
+        titleTrailing = visible.trailingAnchor.constraint(equalTo: content.trailingAnchor)
+        let centered = titleLabel.centerXAnchor.constraint(equalTo: visible.centerXAnchor)
+        centered.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            titleBand.topAnchor.constraint(equalTo: content.topAnchor),
+            titleBand.bottomAnchor.constraint(equalTo: content.safeAreaLayoutGuide.topAnchor),
+            visible.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            titleTrailing,
+            titleLabel.centerYAnchor.constraint(equalTo: titleBand.centerYAnchor),
+            centered,
+            // Clear of the close, minimize and zoom buttons.
+            titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 78),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: visible.trailingAnchor, constant: -12),
+        ])
+
         controlsTrailing = controlsHost.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12)
         controlsTrailing.priority = .defaultHigh
         NSLayoutConstraint.activate([
@@ -186,7 +220,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
             controlsHost.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
 
             playlistHost.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            playlistHost.topAnchor.constraint(equalTo: content.safeAreaLayoutGuide.topAnchor),
+            playlistHost.topAnchor.constraint(equalTo: content.topAnchor),
             playlistHost.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             playlistHost.widthAnchor.constraint(equalToConstant: 300),
 
@@ -211,6 +245,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
             let showsPlaylist = model.showsPlaylist
             playlistHost.isHidden = !showsPlaylist
             controlsTrailing.constant = showsPlaylist ? -312 : -12
+            titleTrailing.constant = showsPlaylist ? -300 : 0
             videoView.videoSize = session.videoSize
             if let size = session.videoSize { sizeWindow(to: size) }
             updateMessage()
@@ -318,6 +353,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
             context.duration = visible ? 0.15 : 0.35
             controlsHost.animator().alphaValue = visible ? 1 : 0
             titlebarView?.animator().alphaValue = visible || isFullScreen ? 1 : 0
+            titleLabel.animator().alphaValue = visible ? 1 : 0
         }
     }
 
@@ -329,6 +365,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
 
     override func fileDidChange(_ url: URL) {
         super.fileDidChange(url)
+        titleLabel.stringValue = window?.title ?? url.lastPathComponent
         showControlsBriefly()
         updateMessage()
     }
@@ -392,11 +429,14 @@ final class VideoPlayerWindowController: PlayerWindowController {
 
     func windowWillEnterFullScreen(_ notification: Notification) {
         isFullScreen = true
+        // Full screen has no title bar band to put it in.
+        titleLabel.isHidden = true
         updateControls()
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
         isFullScreen = false
+        titleLabel.isHidden = false
         updateControls()
         if let size = session.videoSize { window?.contentAspectRatio = size }
     }
