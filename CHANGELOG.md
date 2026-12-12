@@ -15,8 +15,8 @@ own. The picture viewer is as it was and opens as fast.
 - **Arrows by a share of the film.** `←` and `→` jump 1% of the length, or what Settings › General ›
   Playback says (2, 5 or 10%, or 5 to 30 seconds), and step one frame while the video is paused.
 - Subtitles rise above the controls while they are up.
-- **Picture in Picture.** `⌃⌘P` or a button in the controls puts the video in the system's floating window,
-  over every app and every space.
+- **Picture in Picture.** `⌃⌘P` or a button in the controls shrinks the player to a small window that floats
+  over every app and every space, with a seek bar that can be dragged. It remembers where it was put.
 - **Playback works as in Media Player Classic.** A file plays alone, and Next and Previous step through its
   folder. Files in the playlist play one after another, with repeat all, repeat one or shuffle. A playlist
   holds videos or music, never both.

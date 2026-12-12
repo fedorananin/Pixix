@@ -14,16 +14,6 @@ final class VideoView: NSView {
     var onScroll: ((NSEvent) -> Void)?
     /// The menu of a right click or a Control-click.
     var onMenu: (() -> NSMenu?)?
-    /// The layer the frames go to while the video floats in Picture in Picture; above the frames, empty otherwise.
-    var pictureLayer: CALayer? {
-        didSet {
-            oldValue?.removeFromSuperlayer()
-            if let pictureLayer {
-                layer?.addSublayer(pictureLayer)
-                pictureLayer.frame = bounds
-            }
-        }
-    }
     private var resizeTimer: Timer?
     private var clickTimer: Timer?
     private var mouseDownEvent: NSEvent?
@@ -51,8 +41,6 @@ final class VideoView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         frameLayer.frame = bounds
-        // Only while it is ours: the floating window may take the layer itself and size it to fit there.
-        if let pictureLayer, pictureLayer.superlayer === layer { pictureLayer.frame = bounds }
         CATransaction.commit()
         scheduleResize()
     }
@@ -151,8 +139,11 @@ final class VideoPlayerWindowController: PlayerWindowController {
     private var hasSized = false
     private var isFullScreen = false
     private var didReportReady = false
-    /// Made the first time it is asked for, once the player has its number in the service.
-    private var pictureInPicture: PictureInPicture?
+    /// Picture in Picture: the window small, floating over every app and every space, with the controls cut
+    /// down to what fits. Where it was before is kept to go back to.
+    private(set) var isMini = false
+    private var frameBeforeMini: NSRect?
+    private var playlistBeforeMini = false
     private var message: (symbol: String, title: String, detail: String?, button: String?)?
 
     init() {
@@ -188,18 +179,17 @@ final class VideoPlayerWindowController: PlayerWindowController {
 
         videoView.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(videoView)
-        videoView.onPixelSize = { [weak self] width, height in
-            // While the video floats, the frames keep the size they had: the floating window scales them itself
-            // and does not follow a change of their size.
-            guard let self, pictureInPicture?.isActive != true else { return }
-            session.resize(width: width, height: height)
-        }
+        videoView.onPixelSize = { [weak self] width, height in self?.session.resize(width: width, height: height) }
         videoView.onMenu = { [weak self] in self?.contextMenu() }
         videoView.onClick = { [weak self] in
             guard let self, model.current != nil else { return }
             session.togglePause()
         }
-        videoView.onDoubleClick = { [weak self] in self?.window?.toggleFullScreen(nil) }
+        videoView.onDoubleClick = { [weak self] in
+            guard let self else { return }
+            // In Picture in Picture a double click goes back to the window, as the system's floating window does.
+            if isMini { setMini(false) } else { window?.toggleFullScreen(nil) }
+        }
         videoView.onScroll = { [weak self] event in self?.scrolled(event) }
 
         controlsHost = NSHostingView(rootView: AnyView(EmptyView()))
@@ -270,8 +260,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
 
     private func updateControls() {
         controlsHost.rootView = AnyView(VideoControlsView(
-            model: model, actions: self, isFullScreen: isFullScreen,
-            pictureInPicture: PictureInPicture.isSupported ? pictureInPicture?.isActive == true : nil
+            model: model, actions: self, isFullScreen: isFullScreen, isMini: isMini
         ))
     }
 
@@ -292,13 +281,6 @@ final class VideoPlayerWindowController: PlayerWindowController {
             guard let self, session.isPaused, model.current != nil else { return }
             setControlsVisible(true)
         }
-        observe { [weak self] in
-            guard let self else { return }
-            let session = session
-            let state = (session.position, session.duration, session.isPaused || session.isAtEnd, session.speed)
-            guard let pictureInPicture, pictureInPicture.isActive else { return }
-            pictureInPicture.update(position: state.0, duration: state.1, paused: state.2, speed: state.3)
-        }
     }
 
     // MARK: Messages
@@ -311,8 +293,6 @@ final class VideoPlayerWindowController: PlayerWindowController {
             current = ("exclamationmark.triangle", "The player stopped", "Something in this file made the player quit. Your other windows are fine.", "Start Again")
         } else if let failure = session.failure {
             current = ("film.stack", "Can’t play this file", failure, nil)
-        } else if pictureInPicture?.isActive == true {
-            current = ("pip", "Playing in Picture in Picture", "The video is in a floating window.", "Bring It Back")
         } else if model.current == nil {
             current = ("play.rectangle", "No video", "Drop a video here, or open one from Finder.", nil)
         } else if session.isLoaded, session.videoSize == nil, !session.tracks.isEmpty, !session.tracks.contains(where: { $0.kind == .video }) {
@@ -324,10 +304,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
         guard let current else { return }
         messageHost.rootView = AnyView(PlayerMessageView(
             symbol: current.0, title: current.1, detail: current.2, buttonTitle: current.3,
-            action: current.3 == nil ? nil : { [weak self] in
-                guard let self else { return }
-                if pictureInPicture?.isActive == true { pictureInPicture?.stop() } else { restartAfterCrash() }
-            }
+            action: current.3 == nil ? nil : { [weak self] in self?.restartAfterCrash() }
         ))
     }
 
@@ -336,10 +313,6 @@ final class VideoPlayerWindowController: PlayerWindowController {
     }
 
     override func serviceCrashed() {
-        // The player comes back under another number; the floating window goes with the old one.
-        pictureInPicture?.stop()
-        pictureInPicture = nil
-        videoView.pictureLayer = nil
         updateMessage()
     }
 
@@ -350,6 +323,14 @@ final class VideoPlayerWindowController: PlayerWindowController {
     private func sizeWindow(to video: CGSize) {
         guard let window, !isFullScreen, video.width > 0, video.height > 0 else { return }
         window.contentAspectRatio = video
+        if isMini {
+            // Another video in Picture in Picture keeps the width and the corner it is in.
+            let width = window.contentLayoutRect.width
+            var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: CGSize(width: width, height: (width * video.height / video.width).rounded())))
+            frame.origin = NSPoint(x: window.frame.maxX - frame.width, y: window.frame.minY)
+            window.setFrame(frame, display: true)
+            return
+        }
         let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         var size: CGSize
         if hasSized {
@@ -411,7 +392,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
         NSAnimationContext.runAnimationGroup { context in
             context.duration = visible ? 0.15 : 0.35
             controlsHost.animator().alphaValue = visible ? 1 : 0
-            titlebarView?.animator().alphaValue = visible || isFullScreen ? 1 : 0
+            titlebarView?.animator().alphaValue = (visible || isFullScreen) && !isMini ? 1 : 0
             titleLabel.animator().alphaValue = visible ? 1 : 0
         }
     }
@@ -421,7 +402,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
     func updateSubtitlePosition() {
         guard let content = window?.contentView else { return }
         var percent = 100
-        if model.showsControls, pictureInPicture?.isActive != true, let video = session.videoSize, video.width > 0, video.height > 0 {
+        if model.showsControls, let video = session.videoSize, video.width > 0, video.height > 0 {
             let bounds = videoView.bounds
             let fit = min(bounds.width / video.width, bounds.height / video.height)
             let height = video.height * fit
@@ -494,6 +475,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
     override func handleExtraKey(_ event: NSEvent, shift: Bool) -> Bool {
         switch event.keyCode {
         case 3:                                                           // F
+            if isMini { setMini(false) }
             window?.toggleFullScreen(nil)
         case 53 where isFullScreen:                                       // Escape
             window?.toggleFullScreen(nil)
@@ -525,6 +507,10 @@ final class VideoPlayerWindowController: PlayerWindowController {
         titleLabel.isHidden = false
         updateControls()
         updateSubtitlePosition()
+        if entersMiniAfterFullScreen {
+            entersMiniAfterFullScreen = false
+            setMini(true)
+        }
         if let size = session.videoSize { window?.contentAspectRatio = size }
     }
 
@@ -547,8 +533,11 @@ final class VideoPlayerWindowController: PlayerWindowController {
         case #selector(saveFrame(_:)):
             return session.videoSize != nil
         case #selector(togglePictureInPicture(_:)):
-            menuItem.title = pictureInPicture?.isActive == true ? "Exit Picture in Picture" : "Picture in Picture"
-            return PictureInPicture.isSupported && session.videoSize != nil
+            menuItem.title = isMini ? "Exit Picture in Picture" : "Picture in Picture"
+            return isMini || session.videoSize != nil
+        case #selector(togglePlaylist(_:)) where isMini:
+            // No room for it in Picture in Picture.
+            return false
         case #selector(toggleFullScreenFromMenu(_:)):
             menuItem.title = isFullScreen ? "Exit Full Screen" : "Full Screen"
             return true
@@ -560,52 +549,94 @@ final class VideoPlayerWindowController: PlayerWindowController {
     // MARK: Picture in Picture
 
     @objc func togglePictureInPicture(_ sender: Any?) {
-        // The system's floating window would go on the screen of whoever is at the machine.
-        guard !isUnattendedRun, PictureInPicture.isSupported, session.videoSize != nil else { return }
-        makePictureInPicture().toggle()
+        guard isMini || session.videoSize != nil else { return }
+        if isFullScreen {
+            // Out of full screen first; Picture in Picture follows once the window is back on the desktop.
+            entersMiniAfterFullScreen = true
+            window?.toggleFullScreen(nil)
+            return
+        }
+        setMini(!isMini)
     }
 
     override func togglePictureInPictureFromControls() { togglePictureInPicture(nil) }
 
-    @objc func toggleFullScreenFromMenu(_ sender: Any?) { window?.toggleFullScreen(nil) }
-
-    @discardableResult
-    func makePictureInPicture() -> PictureInPicture {
-        if let pictureInPicture { return pictureInPicture }
-        let picture = PictureInPicture(player: session.id)
-        videoView.pictureLayer = picture.layer
-        picture.onChange = { [weak self] in self?.pictureInPictureChanged() }
-        picture.onSetPlaying = { [weak self] playing in self?.session.setPaused(!playing) }
-        picture.onSkip = { [weak self] seconds in self?.model.jump(by: seconds) }
-        picture.onRestore = { [weak self] in
-            self?.window?.makeKeyAndOrderFront(nil)
-            NSApp.activate()
-        }
-        picture.onFailure = { [weak self] message in self?.model.showFlash(message) }
-        pictureInPicture = picture
-        return picture
+    @objc func toggleFullScreenFromMenu(_ sender: Any?) {
+        if isMini { setMini(false) }
+        window?.toggleFullScreen(nil)
     }
 
-    private func pictureInPictureChanged() {
-        guard let pictureInPicture else { return }
-        let session = session
-        // The window keeps the note alone, not a frame that stood still when the video left.
-        videoView.frameLayer.isHidden = pictureInPicture.isActive
-        if pictureInPicture.isActive {
-            pictureInPicture.update(
-                position: session.position, duration: session.duration, paused: session.isPaused || session.isAtEnd, speed: session.speed
-            )
+    private var entersMiniAfterFullScreen = false
+
+    /// Picture in Picture, made of the player window itself: everything it does — the seek bar, the keys, the
+    /// subtitles, the menu — goes on working. The window shrinks into a corner of the screen, floats over other
+    /// windows, shows on every space and over apps in full screen, and loses its title bar buttons and the
+    /// playlist. Its place and size are kept for the next time; the window goes back to where it was.
+    func setMini(_ mini: Bool) {
+        guard let window, mini != isMini else { return }
+        isMini = mini
+        if mini {
+            frameBeforeMini = window.frame
+            // The window's own place is remembered under its autosave name; the small one must not take it.
+            window.setFrameAutosaveName("")
+            playlistBeforeMini = model.showsPlaylist
+            model.showsPlaylist = false
+            window.level = .floating
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            window.setFrame(miniFrame(for: window), display: true, animate: window.isVisible && !isUnattendedRun)
         } else {
-            // Back in the window: drawn at the window's size again.
-            videoView.resendPixelSize()
+            if !isUnattendedRun { UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.miniFrameKey) }
+            window.level = .normal
+            window.collectionBehavior = [.fullScreenPrimary]
+            if var frame = frameBeforeMini {
+                if isUnattendedRun { frame.origin = window.frame.origin }
+                window.setFrame(frame, display: true, animate: window.isVisible && !isUnattendedRun)
+            }
+            window.setFrameAutosaveName("VideoWindow")
+            frameBeforeMini = nil
+            model.showsPlaylist = playlistBeforeMini
         }
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(button)?.isHidden = mini
+        }
+        titleLabel.isHidden = mini || isFullScreen
         updateControls()
-        updateMessage()
         updateSubtitlePosition()
+        showControlsBriefly()
+    }
+
+    private static let miniFrameKey = "VideoMiniFrame"
+
+    /// Where Picture in Picture was last, if it still fits on a screen; else a quarter of the screen's width in
+    /// its bottom right corner. A run from the terminal keeps the window where it was, out of sight.
+    private func miniFrame(for window: NSWindow) -> NSRect {
+        let video = session.videoSize ?? CGSize(width: 16, height: 9)
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        var width = max(320, (screen.width / 4).rounded())
+        var origin: NSPoint?
+        if !isUnattendedRun, let saved = UserDefaults.standard.string(forKey: Self.miniFrameKey) {
+            let frame = NSRectFromString(saved)
+            if frame.width >= 200, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
+                width = frame.width
+                origin = frame.origin
+            }
+        }
+        var frame = window.frameRect(forContentRect: NSRect(
+            origin: .zero, size: CGSize(width: width, height: (width * video.height / max(video.width, 1)).rounded())
+        ))
+        if isUnattendedRun {
+            frame.origin = window.frame.origin
+        } else {
+            frame.origin = origin ?? NSPoint(x: screen.maxX - frame.width - 20, y: screen.minY + 20)
+        }
+        return frame
     }
 
     override func windowWillClose(_ notification: Notification) {
-        pictureInPicture?.stop()
+        // Closed in Picture in Picture: the small place is kept, and the window's own place stays as it was.
+        if isMini, let window, !isUnattendedRun {
+            UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.miniFrameKey)
+        }
         super.windowWillClose(notification)
     }
 
@@ -660,7 +691,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
         menu.addItem(subtitleItem)
         menu.addItem(.separator())
 
-        if PictureInPicture.isSupported { add("Picture in Picture", #selector(togglePictureInPicture(_:)), "p", [.command, .control]) }
+        add(isMini ? "Exit Picture in Picture" : "Picture in Picture", #selector(togglePictureInPicture(_:)), "p", [.command, .control])
         add("Full Screen", #selector(toggleFullScreenFromMenu(_:)), "f", [])
         add("Show Playlist", #selector(togglePlaylist(_:)), "p", [.command, .option])
         menu.addItem(.separator())

@@ -89,8 +89,9 @@ the controls are up, the subtitles rise above them.
 
 A right click on the picture offers the audio track, the subtitles, Picture in Picture, full screen, the
 playlist, Save Frame, Convert and Show in Finder. **Picture in Picture** (`⌃⌘P`, or its button in the
-controls) moves the video into the system's floating window, which stays over every app and every space and
-has play, pause and skip of its own; the player window says where the video went and brings it back.
+controls) shrinks the window to a small player that floats over every app, every space and full-screen apps,
+with the seek bar, play and pause, and the keys still working. Drag it anywhere and resize it; it comes back to the
+same place next time. A double click, `⌃⌘P` or its button returns the full window.
 
 | Action | How |
 |---|---|

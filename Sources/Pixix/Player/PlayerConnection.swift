@@ -114,10 +114,8 @@ final class FrameRouter: @unchecked Sendable {
         var announced = false
         /// When each frame arrived, while a diagnostic run is counting.
         var arrivals: [CFTimeInterval]?
-        /// The surface shown last, wherever it went.
+        /// The surface shown last, for a snapshot of the window.
         var lastShown: IOSurface?
-        /// While Picture in Picture is on, where the frames go instead of the window.
-        var picture: PictureFrames?
     }
     private var routes: [Int: Route] = [:]
     private let lock = NSLock()
@@ -148,23 +146,6 @@ final class FrameRouter: @unchecked Sendable {
         return routes[player]?.lastShown
     }
 
-    /// Sends the frames to the Picture in Picture layer, or back to the window with nil. The last frame goes
-    /// along at once, so that neither is left without a picture while the video is paused.
-    func setPicture(player: Int, _ picture: PictureFrames?) {
-        lock.lock()
-        routes[player]?.picture = picture
-        let route = routes[player]
-        lock.unlock()
-        guard let route, let last = route.lastShown else { return }
-        if let picture {
-            picture.show(last)
-        } else {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            route.layer.contents = last
-            CATransaction.commit()
-        }
-    }
 
     /// Starts noting when frames arrive, for the `video-smooth` scenario; `stopCounting` hands the times over.
     func startCounting(player: Int) {
@@ -195,10 +176,6 @@ final class FrameRouter: @unchecked Sendable {
         lock.unlock()
         if first {
             DispatchQueue.main.async { MainActor.assumeIsolated { PlayerConnection.shared.firstFrame(player) } }
-        }
-        if let picture = route.picture {
-            picture.show(image)
-            return
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)

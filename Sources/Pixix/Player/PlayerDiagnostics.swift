@@ -1,5 +1,4 @@
 import AppKit
-import CoreMedia
 import PixixMedia
 
 /// Scripted scenarios for the players, run with `--snapshot out.png --demo <name> movie.mp4`. Each prints what
@@ -108,24 +107,27 @@ extension PlayerWindowController {
                 }
             }
         case "video-pip":
-            // The way the frames take while the video floats, without asking for the system's floating window,
-            // which would go on the screen: frames to the Picture in Picture layer, then back to the window.
-            guard let video = self as? VideoPlayerWindowController else { return done() }
+            // Picture in Picture: the window small and floating, then back as it was, then small again for the
+            // picture. The window stays out of sight, as every scripted window does.
+            guard let video = self as? VideoPlayerWindowController, let window = video.window else { return done() }
+            func describe(_ label: String) {
+                let size = window.contentLayoutRect.size
+                let buttons = window.standardWindowButton(.closeButton)?.isHidden == true ? "hidden" : "shown"
+                print("\(label): \(Int(size.width))×\(Int(size.height)), level \(window.level.rawValue), on every space \(window.collectionBehavior.contains(.canJoinAllSpaces)), over full screen \(window.collectionBehavior.contains(.fullScreenAuxiliary)), title buttons \(buttons), playlist \(model.showsPlaylist), subtitles at \(session.subtitlePosition)%")
+            }
             after(1.0) { [self] in
-                let picture = video.makePictureInPicture()
-                print("Picture in Picture supported: \(PictureInPicture.isSupported)")
-                picture.routeFramesWithoutWindow(true)
-                after(1.5) { [self] in
-                    let timebase = picture.layer.controlTimebase.map { CMTimebaseGetTime($0).seconds } ?? -1
-                    print(String(format: "to the floating layer: %d frames, renderer %@, its clock at %.2f s with the player at %.2f s",
-                                 picture.framesShown, picture.rendererStatus, timebase, session.position))
-                    picture.routeFramesWithoutWindow(false)
-                    FrameRouter.shared.startCounting(player: session.id)
-                    after(1.0) { [self] in
-                        let back = FrameRouter.shared.stopCounting(player: session.id).count
-                        print("back in the window: \(back) frames in a second, layer shows a surface: \(FrameRouter.shared.currentSurface(player: session.id) != nil)")
-                        picture.routeFramesWithoutWindow(true)
-                        after(0.4) { done() }
+                model.showsPlaylist = true
+                describe("window")
+                video.togglePictureInPicture(nil)
+                after(0.6) { [self] in
+                    describe("Picture in Picture")
+                    print("menu says \"\(video.contextMenu()?.items.first { $0.action == #selector(VideoPlayerWindowController.togglePictureInPicture(_:)) }?.title ?? "-")\", playing \(!session.isPaused)")
+                    video.togglePictureInPicture(nil)
+                    after(0.6) { [self] in
+                        describe("back")
+                        video.togglePictureInPicture(nil)
+                        session.setPaused(true)
+                        after(0.6) { done() }
                     }
                 }
             }
@@ -183,33 +185,6 @@ extension PlayerWindowController {
                         after(0.5) { done() }
                     }
                 }
-            }
-        case "video-pip-live":
-            // The real floating window, which goes on the screen: only when the person at the machine allowed it
-            // with PIXIX_ALLOW_PIP=1. Prints where the layer is and how large, then brings the video back.
-            guard let video = self as? VideoPlayerWindowController,
-                  ProcessInfo.processInfo.environment["PIXIX_ALLOW_PIP"] == "1"
-            else {
-                print("video-pip-live needs PIXIX_ALLOW_PIP=1: it puts the floating window on the screen")
-                return done()
-            }
-            after(1.0) { [self] in
-                let picture = video.makePictureInPicture()
-                print("window's video view \(Int(video.window?.contentView?.bounds.width ?? 0))×\(Int(video.window?.contentView?.bounds.height ?? 0)), before: \(picture.layerReport)")
-                picture.startForDiagnostics()
-                @MainActor func report(_ step: Int) {
-                    print("after \(step) s: floating \(picture.isFloating), \(picture.framesShown) frames, \(picture.layerReport)")
-                    if step < 4 {
-                        after(1.0) { report(step + 1) }
-                    } else {
-                        picture.stop()
-                        after(1.5) { [self] in
-                            print("stopped: floating \(picture.isFloating), \(picture.layerReport), playing \(!session.isPaused)")
-                            done()
-                        }
-                    }
-                }
-                after(1.0) { report(1) }
             }
         case "video-menu":
             guard let video = self as? VideoPlayerWindowController else { return done() }

@@ -200,14 +200,38 @@ struct VideoControlsView: View {
     @Bindable var model: PlayerModel
     weak var actions: PlayerWindowActions?
     let isFullScreen: Bool
-    /// Nil where the Mac has no Picture in Picture; true while the video floats.
-    var pictureInPicture: Bool?
+    /// Picture in Picture: the window is small, and the bar keeps only the seek bar, Play and the way back.
+    var isMini = false
 
     var body: some View {
         let session = model.session
         VStack(spacing: 4) {
             SeekBar(model: model)
-            HStack(spacing: 4) {
+            if isMini {
+                HStack(spacing: 4) {
+                    PlayerButton(symbol: session.isPaused || session.isAtEnd ? "play.fill" : "pause.fill", help: "Play or Pause (Space)", size: 16) {
+                        session.togglePause()
+                    }
+                    Spacer(minLength: 8)
+                    PlayerButton(symbol: "pip.exit", help: "Back to the Window (⌃⌘P)", size: 13) {
+                        actions?.togglePictureInPictureFromControls()
+                    }
+                }
+            } else {
+                fullRow
+            }
+        }
+        .padding(.horizontal, isMini ? 10 : 14)
+        .padding(.top, isMini ? 8 : 10)
+        .padding(.bottom, isMini ? 4 : 6)
+        .background(.ultraThinMaterial.opacity(0.92), in: RoundedRectangle(cornerRadius: isMini ? 10 : 14))
+        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: isMini ? 10 : 14))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var fullRow: some View {
+        let session = model.session
+        return HStack(spacing: 4) {
                 PlayerButton(symbol: "backward.end.fill", help: "Previous File (Page Up)", size: 13, isEnabled: model.canStep) { model.previous() }
                 PlayerButton(symbol: session.isPaused || session.isAtEnd ? "play.fill" : "pause.fill", help: "Play or Pause (Space)", size: 18) {
                     session.togglePause()
@@ -238,25 +262,14 @@ struct VideoControlsView: View {
                 PlayerButton(symbol: "list.bullet", help: "Playlist (⌥⌘P)", size: 14, isOn: model.showsPlaylist) {
                     model.showsPlaylist.toggle()
                 }
-                if let pictureInPicture {
-                    PlayerButton(
-                        symbol: pictureInPicture ? "pip.exit" : "pip.enter",
-                        help: pictureInPicture ? "Back from Picture in Picture (⌃⌘P)" : "Picture in Picture (⌃⌘P)", size: 13,
-                        isEnabled: session.videoSize != nil
-                    ) { actions?.togglePictureInPictureFromControls() }
-                }
+                PlayerButton(
+                    symbol: "pip.enter", help: "Picture in Picture (⌃⌘P)", size: 13, isEnabled: session.videoSize != nil
+                ) { actions?.togglePictureInPictureFromControls() }
                 PlayerButton(
                     symbol: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                     help: isFullScreen ? "Exit Full Screen (F)" : "Full Screen (F)", size: 13
                 ) { actions?.toggleFullScreenFromControls() }
-            }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
-        .padding(.bottom, 6)
-        .background(.ultraThinMaterial.opacity(0.92), in: RoundedRectangle(cornerRadius: 14))
-        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
-        .environment(\.colorScheme, .dark)
     }
 
     /// The playlist position, when there is a playlist.
