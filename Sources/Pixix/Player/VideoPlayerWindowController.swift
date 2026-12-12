@@ -283,6 +283,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
             videoView.videoSize = session.videoSize
             if let size = session.videoSize { sizeWindow(to: size) }
             updateMessage()
+            updateSubtitlePosition()
         }
         observe { [weak self] in
             // A pause brings the controls up, as in other players; they stay while it lasts.
@@ -404,12 +405,31 @@ final class VideoPlayerWindowController: PlayerWindowController {
     private func setControlsVisible(_ visible: Bool) {
         guard model.showsControls != visible || controlsHost.alphaValue != (visible ? 1 : 0) else { return }
         model.showsControls = visible
+        updateSubtitlePosition()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = visible ? 0.15 : 0.35
             controlsHost.animator().alphaValue = visible ? 1 : 0
             titlebarView?.animator().alphaValue = visible || isFullScreen ? 1 : 0
             titleLabel.animator().alphaValue = visible ? 1 : 0
         }
+    }
+
+    /// Lifts the subtitles above the controls while they are up, and lets them down again when they go. mpv
+    /// places them in percent of the picture's height, and the picture may be letterboxed in the window.
+    func updateSubtitlePosition() {
+        guard let content = window?.contentView else { return }
+        var percent = 100
+        if model.showsControls, pictureInPicture?.isActive != true, let video = session.videoSize, video.width > 0, video.height > 0 {
+            let bounds = videoView.bounds
+            let fit = min(bounds.width / video.width, bounds.height / video.height)
+            let height = video.height * fit
+            // The picture's bottom edge and the top of the controls, both from the bottom of the window.
+            let pictureBottom = (bounds.height - height) / 2
+            let controlsTop = content.convert(controlsHost.frame, from: controlsHost.superview).maxY + 8
+            let covered = max(0, controlsTop - pictureBottom)
+            if height > 0, covered > 0 { percent = max(50, Int((100 * (1 - covered / height)).rounded(.down))) }
+        }
+        session.setSubtitlePosition(percent)
     }
 
     private var titlebarView: NSView? {
@@ -432,6 +452,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
 
     override func restoredAfterCrash() {
         updateMessage()
+        updateSubtitlePosition()
     }
 
     /// The first frame on screen, for runs that photograph or time the window.
@@ -489,10 +510,19 @@ final class VideoPlayerWindowController: PlayerWindowController {
         updateControls()
     }
 
+    func windowDidResize(_ notification: Notification) {
+        updateSubtitlePosition()
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        updateSubtitlePosition()
+    }
+
     func windowDidExitFullScreen(_ notification: Notification) {
         isFullScreen = false
         titleLabel.isHidden = false
         updateControls()
+        updateSubtitlePosition()
         if let size = session.videoSize { window?.contentAspectRatio = size }
     }
 
@@ -570,6 +600,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
         }
         updateControls()
         updateMessage()
+        updateSubtitlePosition()
     }
 
     /// The floating window shows the video at this many pixels; the service draws that, at the video's proportions.

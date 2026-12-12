@@ -84,7 +84,8 @@ the subtitles button.
 The subtitles button says which sound and which subtitles are on, by the names the file gives them, and a note
 in the window names the track each time it changes. **Settings › General › Video** sets the languages a video
 starts with: the sound, and the subtitles or none. Subtitles in the chosen language stay off when the sound is
-already in it, unless that is switched on too. A file without the language plays what it chose itself.
+already in it, unless that is switched on too. A file without the language plays what it chose itself. While
+the controls are up, the subtitles rise above them.
 
 A right click on the picture offers the audio track, the subtitles, Picture in Picture, full screen, the
 playlist, Save Frame, Convert and Show in Finder. **Picture in Picture** (`⌃⌘P`, or its button in the
@@ -94,7 +95,7 @@ has play, pause and skip of its own; the player window says where the video went
 | Action | How |
 |---|---|
 | Play, pause | `Space`, a click on the picture |
-| Back, forward 5 seconds | `←` `→`; with `⇧`, 30 seconds; sideways on the trackpad |
+| Back, forward | `←` `→`: 1% of the length while playing (Settings › General › Playback makes it 2, 5 or 10%, or 5 to 30 seconds), one frame while paused; with `⇧`, 30 seconds; sideways on the trackpad |
 | Volume | `↑` `↓`, the mouse wheel, up and down on the trackpad |
 | Mute | `M` |
 | Frame by frame | `,` `.` |

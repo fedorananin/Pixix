@@ -12,6 +12,9 @@ own. The picture viewer is as it was and opens as fast.
 - **Audio and subtitle languages.** Settings › General › Video sets the languages a video starts with. The
   subtitles button names the sound and the subtitles that are on, also the names some MP4 files keep where
   other players miss them.
+- **Arrows by a share of the film.** `←` and `→` jump 1% of the length, or what Settings › General ›
+  Playback says (2, 5 or 10%, or 5 to 30 seconds), and step one frame while the video is paused.
+- Subtitles rise above the controls while they are up.
 - **Picture in Picture.** `⌃⌘P` or a button in the controls puts the video in the system's floating window,
   over every app and every space.
 - **Playback works as in Media Player Classic.** A file plays alone, and Next and Previous step through its

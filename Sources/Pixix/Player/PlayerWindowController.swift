@@ -129,8 +129,8 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         let shift = modifiers.contains(.shift)
         switch event.keyCode {
         case 49: session.togglePause()                                   // Space
-        case 123: model.jump(by: shift ? -30 : -5)                       // ←
-        case 124: model.jump(by: shift ? 30 : 5)                         // →
+        case 123: arrow(forward: false, shift: shift)                   // ←
+        case 124: arrow(forward: true, shift: shift)                    // →
         case 126: model.changeVolume(by: 5)                              // ↑
         case 125: model.changeVolume(by: -5)                             // ↓
         case 43: session.stepFrame(forward: false)                       // ,
@@ -148,6 +148,18 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     }
 
     func handleExtraKey(_ event: NSEvent, shift: Bool) -> Bool { false }
+
+    /// ← and →: a frame while a video is paused, the step of Settings while anything plays, 30 seconds with ⇧.
+    private func arrow(forward: Bool, shift: Bool) {
+        let sign: Double = forward ? 1 : -1
+        if shift { return model.jump(by: 30 * sign) }
+        if model.kind == .video, session.isPaused || session.isAtEnd, session.videoSize != nil {
+            return session.stepFrame(forward: forward)
+        }
+        // A run from the terminal keeps to the standard step, whatever the author set.
+        let step = isUnattendedRun ? SeekStep.standard : Settings.shared.seekStep
+        model.jump(by: sign * step.seconds(in: session.duration))
+    }
 
     // MARK: Menu commands
 

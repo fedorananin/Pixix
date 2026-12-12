@@ -234,7 +234,10 @@ final class PlayerModel {
 
     func jump(by seconds: Double) {
         session.seek(by: seconds)
-        showFlash(seconds > 0 ? "+\(Int(seconds)) s" : "−\(Int(-seconds)) s")
+        let amount = abs(seconds).rounded()
+        // A minute or more as minutes and seconds: a share of a long film is "+1:12".
+        let text = amount >= 60 ? MediaTime.format(amount, showingHoursFor: amount) : "\(Int(amount)) s"
+        showFlash(seconds > 0 ? "+\(text)" : "−\(text)")
     }
 
     static let speeds: [Double] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3]

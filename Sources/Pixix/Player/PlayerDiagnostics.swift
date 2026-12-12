@@ -31,7 +31,8 @@ extension PlayerWindowController {
             }
         case "video-keys":
             let presses: [(String, UInt16, NSEvent.ModifierFlags)] = [
-                ("Space", 49, []), ("Space", 49, []), ("→", 124, []), ("⇧→", 124, .shift), ("←", 123, []),
+                ("Space", 49, []), ("→ paused", 124, []), ("→ paused", 124, []), ("← paused", 123, []),
+                ("Space", 49, []), ("→", 124, []), ("⇧→", 124, .shift), ("←", 123, []),
                 ("↓", 125, []), ("↓", 125, []), ("M", 46, []), ("]", 30, []), (".", 47, []), ("Home", 115, []),
             ]
             func press(_ index: Int) {
@@ -167,6 +168,22 @@ extension PlayerWindowController {
                 }
             }
             after(0.9) { run(0) }
+        case "video-subtitles":
+            // Where the subtitles stand with the controls up and with them gone; the picture is of a pause.
+            guard let video = self as? VideoPlayerWindowController else { return done() }
+            after(0.6) { [self] in
+                print("controls up while playing: \(model.showsControls), subtitles at \(session.subtitlePosition)%")
+                // The controls go after two and a half seconds of playing.
+                after(3.2) { [self] in
+                    print("controls up after a while: \(model.showsControls), subtitles at \(session.subtitlePosition)%")
+                    session.setPaused(true)
+                    after(0.6) { [self] in
+                        video.updateSubtitlePosition()
+                        print("paused, controls up: \(model.showsControls), subtitles at \(session.subtitlePosition)%")
+                        after(0.5) { done() }
+                    }
+                }
+            }
         case "video-menu":
             guard let video = self as? VideoPlayerWindowController else { return done() }
             after(1.0) {

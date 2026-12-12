@@ -61,7 +61,11 @@ final class SettingsModel {
         didSet { Settings.shared.keepsOriginalInTrash = keepsOriginalInTrash }
     }
 
-    // MARK: Video
+    // MARK: Playback
+
+    var seekStep = Settings.shared.seekStep {
+        didSet { Settings.shared.seekStep = seekStep }
+    }
 
     var audioLanguage = Settings.shared.trackLanguages.audio {
         didSet { Settings.shared.trackLanguages.audio = audioLanguage }
@@ -353,7 +357,11 @@ struct SettingsView: View {
                 }
             }
         }
-        Section("Video") {
+        Section("Playback") {
+            Picker("← and → jump by", selection: $model.seekStep) {
+                ForEach(SeekStep.choices, id: \.self) { Text(verbatim: $0.title).tag($0) }
+            }
+            note("While a video is paused they step one frame. With ⇧ they jump 30 seconds.")
             Picker("Audio", selection: $model.audioLanguage) {
                 Text("As the file says").tag("")
                 Divider()

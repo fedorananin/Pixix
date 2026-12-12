@@ -266,6 +266,16 @@ final class PlayerSession {
         command("set", property, id.map(String.init) ?? "no")
     }
 
+    /// Where the subtitles stand, in percent of the picture's height from its top: 100 is mpv's own place at
+    /// the bottom. Lower lifts them clear of the controls.
+    func setSubtitlePosition(_ percent: Int) {
+        guard percent != subtitlePosition else { return }
+        subtitlePosition = percent
+        command("set", "sub-pos", String(percent))
+    }
+
+    @ObservationIgnored private(set) var subtitlePosition = 100
+
     func addSubtitles(_ url: URL) {
         command("sub-add", url.path(percentEncoded: false), "select")
     }
@@ -320,6 +330,8 @@ final class PlayerSession {
         serviceCrashed = true
         started = false
         isOpen = false
+        // The player that comes back starts with the subtitles in their own place.
+        subtitlePosition = 100
         isHeld = false
         queuedCommands = []
         // A new service needs to be told the size again.

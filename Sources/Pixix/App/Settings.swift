@@ -109,6 +109,12 @@ final class Settings {
         defaults.set(value, forKey: "\(kind.rawValue)Shuffle")
     }
 
+    /// How far ← and → move while a file plays.
+    var seekStep: SeekStep {
+        get { decode("seekStep") ?? .standard }
+        set { encode(newValue, "seekStep") }
+    }
+
     /// The audio and subtitle languages a video starts with.
     var trackLanguages: TrackLanguages {
         get { decode("trackLanguages") ?? TrackLanguages() }
