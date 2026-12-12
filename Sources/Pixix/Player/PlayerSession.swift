@@ -402,8 +402,12 @@ final class PlayerSession {
 
     private static func track(_ value: PlayerValue) -> Track? {
         guard let id = value["id"].int, let type = value["type"].string, let kind = Track.Kind(rawValue: type) else { return nil }
+        // mpv takes the title from a stream's `title` tag. MP4 files made by some tools name the track in a
+        // `name` tag instead ("Single voice, Goblin"), which mpv passes on only among the stream's tags.
+        let title = [value["title"].string, value["metadata"]["name"].string]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
         return Track(
-            id: id, kind: kind, title: value["title"].string, language: value["lang"].string,
+            id: id, kind: kind, title: title, language: value["lang"].string,
             codec: value["codec"].string, isSelected: value["selected"].bool ?? false,
             isExternal: value["external"].bool ?? false, isAlbumArt: value["albumart"].bool ?? false
         )

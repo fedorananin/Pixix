@@ -221,6 +221,8 @@ extension PlayerWindowController {
                      session.position, session.duration, size, tracks.joined(separator: " "),
                      session.fileFormat ?? "-", session.videoCodec ?? "-", session.audioCodec ?? "-"))
         if let failure = session.failure { print("failure: \(failure)") }
+        // What the Audio and Subtitles menu calls each track.
+        for track in session.tracks where track.kind != .video { print("  \(track.kind.rawValue)#\(track.id): \(track.label)") }
         if !session.metadata.isEmpty {
             print("metadata: \(session.metadata.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", "))")
         }
