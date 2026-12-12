@@ -98,6 +98,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        // A conversion in progress is stopped, not left running without the app, and its unfinished file goes.
+        ConversionJob.cancelAll()
+    }
+
     /// Quitting with unsaved edits asks about each of them, and quits once all are answered.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let asker = Self.quitRequester

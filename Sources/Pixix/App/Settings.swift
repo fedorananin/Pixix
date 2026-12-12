@@ -109,6 +109,11 @@ final class Settings {
         defaults.set(value, forKey: "\(kind.rawValue)Shuffle")
     }
 
+    /// The Convert dialog of each player, as it was last used.
+    func conversion(for kind: MediaKind) -> ConversionSettings? { decode("\(kind.rawValue)Conversion") }
+
+    func setConversion(_ value: ConversionSettings, for kind: MediaKind) { encode(value, "\(kind.rawValue)Conversion") }
+
     // MARK: Screenshots
 
     /// Pixix takes screenshots: it claims a global shortcut and stays in the menu bar when its windows are closed.

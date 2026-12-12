@@ -422,7 +422,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
 
     /// A picture of the window for a snapshot run. The frame is shown as an ordinary image, which an offscreen
     /// capture can see where it cannot see a GPU surface.
-    override func writeSnapshot(to url: URL) {
+    override func writeWindowSnapshot(to url: URL) {
         guard let window, let view = window.contentView?.superview ?? window.contentView else { return }
         if let frame = session.currentFrame() { videoView.frameLayer.contents = frame }
         view.layoutSubtreeIfNeeded()

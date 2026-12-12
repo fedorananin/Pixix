@@ -73,6 +73,8 @@ extension PlayerWindowController {
                     }
                 }
             }
+        case "video-convert", "audio-convert":
+            after(0.8) { [self] in runConversionScript(done: done) }
         case "video-crash", "audio-crash":
             after(1.0) { [self] in
                 printState("before")
@@ -99,6 +101,78 @@ extension PlayerWindowController {
             print("unknown scenario \(name)")
             done()
         }
+    }
+
+    /// Opens Convert and makes every format the file can become, through the dialog's own model, into a
+    /// `converted` folder beside the file. One run is stopped halfway, which must leave nothing behind. The
+    /// snapshot is of the dialog, set up for a part of the file.
+    private func runConversionScript(done: @escaping @MainActor () -> Void) {
+        let after = { (delay: Double, step: @escaping @MainActor () -> Void) in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated(step) }
+        }
+        convertCurrentFile()
+        guard let convert = conversion, let source = model.current else {
+            print("no Convert dialog: \(ConversionJob.converterURL == nil ? "the app has no ffmpeg" : "nothing playing")")
+            return done()
+        }
+        let folder = source.deletingLastPathComponent().appendingPathComponent("converted", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let formats = convert.formats.video + convert.formats.audio
+        print("formats: \(formats.map(\.rawValue).joined(separator: ", "))")
+
+        func wait(_ then: @escaping @MainActor () -> Void) {
+            if convert.isRunning { after(0.1) { wait(then) } } else { then() }
+        }
+        func leftovers() -> [String] {
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix(".") && $0.contains(".converting-") }
+        }
+        func run(_ index: Int) {
+            guard index < formats.count else { return stopHalfway() }
+            let format = formats[index]
+            convert.settings.format = format
+            convert.settings.quality = .medium
+            convert.settings.maxHeight = convert.heights.last
+            convert.settings.gifWidth = 320
+            // The first run takes a part of the file, from a second in to a second before the end.
+            convert.startText = index == 0 ? "0:01" : ""
+            convert.endText = index == 0 ? ConvertView.time(max(1.5, convert.sourceDuration - 1)) : ""
+            let started = Date()
+            convert.start(output: folder.appendingPathComponent("\(format.rawValue).\(convert.fileExtension)"), replacing: true)
+            wait {
+                let seconds = Date().timeIntervalSince(started)
+                switch convert.stage {
+                case let .finished(url):
+                    print(String(format: "%@ → %@, %@, %.1f s, progress %@", format.rawValue, url.lastPathComponent,
+                                 ConvertView.size(of: url), seconds, convert.written > 0 ? "reported" : "silent"))
+                case let .failed(message):
+                    print("\(format.rawValue) failed: \(message)")
+                default:
+                    print("\(format.rawValue) ended as \(convert.stage)")
+                }
+                run(index + 1)
+            }
+        }
+        func stopHalfway() {
+            convert.settings.format = formats.contains(.webmVP9) ? .webmVP9 : .flac
+            convert.startText = ""
+            convert.endText = ""
+            convert.start(output: folder.appendingPathComponent("stopped.\(convert.fileExtension)"), replacing: true)
+            // At once: the sample files take a tenth of a second to convert whole.
+            after(0.01) {
+                convert.cancel()
+                wait {
+                    let stopped = FileManager.default.fileExists(atPath: folder.appendingPathComponent("stopped.\(convert.fileExtension)").path)
+                    print("stopped: back to \(convert.stage), result \(stopped ? "left behind" : "gone"), unfinished files \(leftovers().count)")
+                    // The snapshot is of the settings, with the trim filled in and the options of a format that has many.
+                    convert.settings.format = formats.contains(.mp4H264) ? .mp4H264 : .m4aAAC
+                    convert.settings.maxHeight = nil
+                    convert.startText = "0:01"
+                    convert.endText = ConvertView.time(max(1.5, convert.sourceDuration - 1))
+                    after(0.3) { done() }
+                }
+            }
+        }
+        run(0)
     }
 
     /// What Next would play, without leaving the current file for good: for printing a shuffle.

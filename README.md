@@ -117,6 +117,14 @@ them in the playlist.
 Pixix shows in Control Center as playing, and the media keys and headphone buttons play, pause and skip.
 **Settings › Default App › Open Music with Pixix** makes Pixix the app for audio files.
 
+## Converting video and sound
+
+`⇧⌘E` in a player is **Convert**: MP4 (H.264 or HEVC), WebM, ProRes, an animated GIF, or the sound alone as MP3,
+AAC, Apple Lossless, FLAC, WAV or Opus, from the whole file or a part of it. **MP4 — without re-encoding** puts
+the same streams in an MP4 in seconds; an HEVC video that QuickTime and Photos refuse because of its `hev1` tag
+comes out as one they play. **Sound as it is** takes the sound out of a video without touching it. The result
+goes next to the original, and the conversion can be stopped at any point without leaving a half-written file.
+
 ## Saving and converting
 
 | Command | Shortcut | What it does |

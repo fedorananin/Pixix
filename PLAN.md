@@ -145,7 +145,16 @@ One dialog, opened with `⌘⇧E`:
 
 Animated files convert with frames preserved: GIF ↔ WebP ↔ APNG, with resizing applied to all frames.
 
-Later: batch conversion of several selected files.
+**Video and sound** convert from the player that plays them, with the same `⇧⌘E`, there called Convert. The dialog asks only what matters for the format chosen:
+
+- **Video:** MP4 with H.264 (plays everywhere) or HEVC (the Mac's own encoder, quickly, tagged hvc1), WebM with VP9, MOV with ProRes 422 for editing, GIF (one pass that finds the clip's own 256 colors). Quality in three steps rather than a CRF number, a smaller height, the sound's bitrate, or no sound.
+- **Without encoding again:** the same streams in an MP4 or an MKV, in seconds and without loss. This is the cure for HEVC tagged `hev1`, which QuickTime, Safari and Photos refuse: the MP4 comes out tagged `hvc1`.
+- **Sound only,** from a video or a song: MP3, AAC, Apple Lossless, FLAC, WAV, Opus, or the sound exactly as it is in the file, in the kind of file it belongs in. Tags go along.
+- **A part:** a start and an end, typed or taken from where playback is.
+
+The work is done by the `ffmpeg` command the app carries in `Contents/Helpers`, run as a process: it cannot take the app down, it is stopped by the Stop button and by quitting, and its progress comes from its `-progress` output, with the time left. It writes to a hidden file beside the result, renamed when it finishes without an error, so a stopped or failed conversion leaves nothing. The result goes next to the original (numbered if the name is taken) or where a save panel says; it can be shown in Finder or opened, a sound taken out of a video in the audio player. `ConversionSettings` in `PixixMedia` turns the choices into arguments and is tested without running anything.
+
+Later: batch conversion of several selected files, of pictures and of videos alike.
 
 ## 8. Editor
 
@@ -281,7 +290,7 @@ An option in Settings, off by default and switched on separately from screenshot
 
 **Any format.** AVFoundation plays MP4 and MOV, and HEVC only with the `hvc1` tag, not the `hev1` many encoders write; it does not play MKV, WebM or AVI. The player is built on libmpv over FFmpeg instead, as IINA and most players on the Mac are. mpv brings decoding with VideoToolbox, subtitles through libass, frame-exact seeking and a render API that draws into a surface of ours, so the interface stays our own. IINA itself was considered and left: it is a whole app with its own interface, and what it adds over libmpv is that interface.
 
-**Building it.** `Scripts/build-media.sh` builds FFmpeg 9.1 (with the `ffmpeg` command, for conversion later), libmpv 0.42 and libplacebo, with dav1d, x264, libvpx, Opus, LAME, libass, FreeType, FriBidi and HarfBuzz linked into them statically, from pinned archives with checked hashes, with only the Command Line Tools: meson and ninja go into a Python virtual environment in the cache, pkgconf is built first. The result is eight dynamic libraries and `ffmpeg`, which `build-app.sh` copies into `Contents/Frameworks` and `Contents/Helpers` with their licenses. mpv's Cocoa output needs its Swift part, which needs Xcode, so it is switched off; mpv is built with plain OpenGL and the script patches its build file so that VideoToolbox frames still reach OpenGL without a copy. The app grows from about 7 MB to 40.
+**Building it.** `Scripts/build-media.sh` builds FFmpeg 9.1 (with the `ffmpeg` command, which converts), libmpv 0.42 and libplacebo, with dav1d, x264, libvpx, Opus, LAME, libass, FreeType, FriBidi and HarfBuzz linked into them statically, from pinned archives with checked hashes, with only the Command Line Tools: meson and ninja go into a Python virtual environment in the cache, pkgconf is built first. The result is eight dynamic libraries and `ffmpeg`, which `build-app.sh` copies into `Contents/Frameworks` and `Contents/Helpers` with their licenses. mpv's Cocoa output needs its Swift part, which needs Xcode, so it is switched off; mpv is built with plain OpenGL and the script patches its build file so that VideoToolbox frames still reach OpenGL without a copy. The app grows from about 7 MB to 40.
 
 **A process of its own.** The player runs in `PixixPlayer.xpc`, an XPC service inside the app, which loads libmpv with `dlopen`. A file that crashes a decoder takes down that process and nothing else: the editor with unsaved work and the picture windows go on, and the player window says it is starting the player again. launchd holds back a service that crashed within about ten seconds of starting, so the restart can take that long. One process serves every player window.
 
@@ -346,7 +355,8 @@ Phases 0–2 remove the main pain. Phases 3–4 solve the meme task. Phase 5 is 
 
 ## 12. Not done
 
-- **Converting video and audio, and screen recording**, both planned on the same media libraries.
+- **Screen recording**, planned on ScreenCaptureKit, with the media libraries for anything it should be turned into.
+- **Converting several files at once,** and converting a file that is not playing, from Finder.
 - **The players in daily use:** watching and listening with sound, Now Playing and the media keys, picture-in-picture, HDR output (frames are 8-bit sRGB), resuming where a file was left, cue sheets.
 
 - **Trying the rest of screenshots on a real screen.** The scripted scenarios run the overlay on a picture from a file, and the author has taken screenshots with the shortcut on a single display. Not tried by anyone: the overlay over full-screen apps and on a second display, typing through an input method, the menu bar coming back when a window opens from the menu bar state, and the launch at login.

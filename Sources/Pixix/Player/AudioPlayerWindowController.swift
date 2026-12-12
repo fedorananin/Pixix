@@ -259,7 +259,7 @@ final class AudioPlayerWindowController: PlayerWindowController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.onReady?() }
     }
 
-    override func writeSnapshot(to url: URL) {
+    override func writeWindowSnapshot(to url: URL) {
         guard let window, let view = window.contentView?.superview ?? window.contentView else { return }
         if let frame = session.currentFrame() { cover.frameLayer.contents = frame }
         view.layoutSubtreeIfNeeded()

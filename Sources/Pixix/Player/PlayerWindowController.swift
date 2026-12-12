@@ -58,8 +58,19 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, PlayerWindow
         }
     }
 
-    /// A picture of the window, for a snapshot run.
-    func writeSnapshot(to url: URL) {}
+    /// A picture of the window for a snapshot run, or of the dialog on it when one is open.
+    final func writeSnapshot(to url: URL) {
+        guard let sheet = window?.attachedSheet, let view = sheet.contentView?.superview ?? sheet.contentView else {
+            return writeWindowSnapshot(to: url)
+        }
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    func writeWindowSnapshot(to url: URL) {}
 
     // MARK: For subclasses
 
@@ -198,7 +209,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, PlayerWindow
     }
 
     /// Conversion arrives with its own commit; until then the item stays off.
-    var canConvert: Bool { false }
+    var canConvert: Bool { ConversionJob.converterURL != nil && session.isLoaded }
 
     // MARK: PlayerWindowActions
 
@@ -230,7 +241,61 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, PlayerWindow
         }
     }
 
-    func convertCurrentFile() {}
+    /// The Convert dialog, as a sheet on the player. Playback goes on underneath.
+    func convertCurrentFile() {
+        guard let window, window.attachedSheet == nil, let url = model.current else { return }
+        let convert = ConvertModel(
+            kind: model.kind, source: url, session: session, initial: Settings.shared.conversion(for: model.kind)
+        )
+        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.isReleasedWhenClosed = false
+        let view = ConvertView(
+            model: convert,
+            onClose: { [weak window, weak sheet] in
+                convert.cancel()
+                if let sheet { window?.endSheet(sheet) }
+            },
+            onConvert: { [weak self, weak sheet] choosing in
+                guard let self, let sheet else { return }
+                // A time typed into a field reaches the model only once the field lets go of the keyboard.
+                sheet.makeFirstResponder(nil)
+                if !isUnattendedRun { Settings.shared.setConversion(convert.settings, for: model.kind) }
+                startConversion(convert, on: sheet, choosingLocation: choosing)
+            },
+            onOpen: { [weak window, weak sheet] url in
+                if let sheet { window?.endSheet(sheet) }
+                (NSApp.delegate as? AppDelegate)?.open([url])
+            }
+        )
+        sheet.contentViewController = NSHostingController(rootView: view)
+        conversion = convert
+        window.beginSheet(sheet) { [weak self] _ in self?.conversion = nil }
+    }
+
+    /// The dialog that is open, for the run scripts.
+    private(set) var conversion: ConvertModel?
+
+    private func startConversion(_ convert: ConvertModel, on sheet: NSWindow, choosingLocation: Bool) {
+        guard choosingLocation else {
+            convert.start(output: convert.outputURL, replacing: false)
+            return
+        }
+        let panel = NSSavePanel()
+        let proposed = convert.outputURL
+        panel.directoryURL = proposed.deletingLastPathComponent()
+        panel.nameFieldStringValue = proposed.lastPathComponent
+        if let type = UTType(filenameExtension: convert.fileExtension) { panel.allowedContentTypes = [type] }
+        panel.canCreateDirectories = true
+        panel.beginSheetModal(for: sheet) { response in
+            guard response == .OK, let chosen = panel.url else { return }
+            if chosen.standardizedFileURL == convert.source.standardizedFileURL {
+                convert.stage = .failed("That is the file being converted. Choose another name.")
+                return
+            }
+            // The panel has already asked whether to replace a file of that name.
+            convert.start(output: chosen, replacing: true)
+        }
+    }
 
     // MARK: Dropping files
 

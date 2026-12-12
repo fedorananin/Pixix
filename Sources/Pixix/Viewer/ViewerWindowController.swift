@@ -830,7 +830,11 @@ extension ViewerWindowController: NSMenuItemValidation, NSToolbarItemValidation 
             return hasImage
         case #selector(saveDocument(_:)):
             return editor?.hasUnsavedWork ?? false
-        case #selector(saveDocumentAs(_:)), #selector(exportImage(_:)), #selector(printImage(_:)), #selector(copy(_:)):
+        case #selector(exportImage(_:)):
+            // A player calls the same command Convert.
+            menuItem?.title = "Export…"
+            return hasImage
+        case #selector(saveDocumentAs(_:)), #selector(printImage(_:)), #selector(copy(_:)):
             return hasImage
         case #selector(exportAgain(_:)):
             return hasImage && Settings.shared.lastExport != nil
