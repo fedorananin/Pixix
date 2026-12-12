@@ -29,6 +29,8 @@ own. The picture viewer is as it was and opens as fast.
   two mixed, which players play, then each on its own for editing. The recording lands in the screenshots
   folder and opens in the video player.
 - **Settings › Default App** can now make Pixix the app for videos and for music.
+- The screenshot and color picker shortcuts work while a menu of Pixix is open, and the menu is in the
+  picture. Before, the press waited until the menu closed.
 - **Pixix is now under the GNU GPL, version 3,** because the FFmpeg it carries is built with GPL parts.
   Versions up to 0.5.0 stay under the MIT License.
 - The app is about 40 MB instead of 7, because it now carries the media libraries.

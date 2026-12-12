@@ -55,6 +55,7 @@ final class CaptureAgent: NSObject, NSMenuDelegate, NSMenuItemValidation {
         installStatusItem()
         ScreenRecorder.shared.onChange = { [weak self] in self?.updateStatusIcon() }
         applyHotKeys()
+        HotKeysDuringMenus.install()
         closeObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: nil, queue: .main
         ) { _ in
@@ -279,6 +280,8 @@ final class CaptureAgent: NSObject, NSMenuDelegate, NSMenuItemValidation {
     func beginSession(shots: [ScreenShot], unattended: Bool = false) -> CaptureSession {
         session?.end()
         picker?.end()
+        // Taken with a menu of the app open: the menu is in the picture, and goes before the overlay comes.
+        HotKeysDuringMenus.closeMenus()
         if unattended { announcesResults = false }
         let session = CaptureSession(shots: shots, isUnattended: unattended)
         session.onEnd = { [weak self] returningFocus in
@@ -295,6 +298,7 @@ final class CaptureAgent: NSObject, NSMenuDelegate, NSMenuItemValidation {
     func beginPicking(shots: [ScreenShot], unattended: Bool = false) -> PickerSession {
         session?.end()
         picker?.end()
+        HotKeysDuringMenus.closeMenus()
         if unattended { announcesResults = false }
         let picker = PickerSession(shots: shots, isUnattended: unattended)
         picker.onEnd = { [weak self] returningFocus in

@@ -182,6 +182,19 @@ final class GlobalHotKey {
         return SendEventToEventTarget(event, GetApplicationEventTarget()) == noErr
     }
 
+    /// Puts a press of this shortcut in the app's event queue, where macOS puts a real one, without anyone
+    /// pressing it. For checking that a press waiting there is delivered while a menu is open.
+    func postPress() -> Bool {
+        var event: EventRef?
+        guard CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, 0, &event) == noErr, let event else { return false }
+        defer { ReleaseEvent(event) }
+        var name = EventHotKeyID(signature: Self.signature, id: id)
+        SetEventParameter(
+            event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &name
+        )
+        return PostEventToQueue(GetMainEventQueue(), event, EventPriority(kEventPriorityStandard)) == noErr
+    }
+
     private func installHandler() {
         guard handler == nil else { return }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -205,6 +218,78 @@ final class GlobalHotKey {
                 return noErr
             }
         }, 1, &spec, owner, &handler)
+    }
+}
+
+/// Delivers the shortcuts while a menu of this app is open. A press reaches the app through its event queue,
+/// and the loop that runs an open menu takes only the events the menu wants out of that queue: without this, a
+/// press made with a menu open would wait there until the menu closed, and the screenshot would come late and
+/// without the menu in it. While any menu is open, a timer in the run loop mode menus run in takes the presses
+/// out and hands them to the shortcuts' handlers. The screen is then taken with the menu on it, as macOS does,
+/// and `closeMenus` puts the menus away before the overlay comes up.
+@MainActor
+enum HotKeysDuringMenus {
+    private static var openMenus: [NSMenu] = []
+    private static var timer: Timer?
+    private static var observers: [NSObjectProtocol] = []
+
+    static func install() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+                // Posted on the main thread, by the menu that is opening or closing.
+                nonisolated(unsafe) let menu = note.object as? NSMenu
+                MainActor.assumeIsolated {
+                    guard let menu else { return }
+                    HotKeysDuringMenus.menuOpened(menu)
+                }
+            },
+            center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { note in
+                // Posted on the main thread, by the menu that is opening or closing.
+                nonisolated(unsafe) let menu = note.object as? NSMenu
+                MainActor.assumeIsolated {
+                    guard let menu else { return }
+                    HotKeysDuringMenus.menuClosed(menu)
+                }
+            },
+        ]
+    }
+
+    /// Puts away every menu of the app that is open, so that an overlay does not come up under one.
+    static func closeMenus() {
+        for menu in openMenus.reversed() { menu.cancelTrackingWithoutAnimation() }
+    }
+
+    private static func menuOpened(_ menu: NSMenu) {
+        if !openMenus.contains(where: { $0 === menu }) { openMenus.append(menu) }
+        guard timer == nil else { return }
+        // Often enough that a press is answered at once, and only while a menu is open.
+        let timer = Timer(timeInterval: 0.02, repeats: true) { _ in
+            MainActor.assumeIsolated { HotKeysDuringMenus.deliverWaitingPresses() }
+        }
+        // Common modes take in the one menus run in, where the default mode's timers stand still.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private static func menuClosed(_ menu: NSMenu) {
+        openMenus.removeAll { $0 === menu }
+        guard openMenus.isEmpty else { return }
+        timer?.invalidate()
+        timer = nil
+    }
+
+    /// Takes the presses waiting in the queue out of it and delivers them. Looks into the queue only: running
+    /// the event loop from here would run it inside the menu's.
+    static func deliverWaitingPresses() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let queue = GetMainEventQueue()
+        while let event = AcquireFirstMatchingEventInQueue(queue, 1, &spec, OptionBits(kEventQueueOptionsNone)) {
+            RemoveEventFromQueue(queue, event)
+            SendEventToEventTarget(event, GetApplicationEventTarget())
+            ReleaseEvent(event)
+        }
     }
 }
 

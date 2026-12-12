@@ -625,8 +625,20 @@ extension ViewerWindowController {
         let granted = probe.register(Settings.shared.captureHotKey ?? .standard)
         // The press is handed to the app the way macOS hands it over; nobody presses anything.
         let delivered = probe.simulatePress()
-        probe.unregister()
         print("shortcut granted by macOS: \(granted), a press delivered: \(delivered), handled \(presses) time(s), screen access: \(ScreenGrabber.hasAccess)")
+        // A press made while a menu of the app is open: it waits in the queue, and the run loop turns only in the
+        // mode menus run in, where nothing else would take it out.
+        HotKeysDuringMenus.install()
+        let menu = NSMenu()
+        NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: menu)
+        let pressesBefore = presses
+        let posted = probe.postPress()
+        let deadline = Date().addingTimeInterval(0.3)
+        while presses == pressesBefore, Date() < deadline { RunLoop.main.run(mode: .eventTracking, before: Date().addingTimeInterval(0.05)) }
+        let duringMenu = presses - pressesBefore
+        NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: menu)
+        probe.unregister()
+        print("a press queued while a menu is open: posted \(posted), handled \(duringMenu) time(s) before the menu closed")
         // The capture is over: what it held should be given back.
         if name == "capture-closed" { CaptureAgent.shared.session?.end() }
         if name == "capture-edit", let document = screen.makeDocument() {
