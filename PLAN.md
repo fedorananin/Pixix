@@ -307,7 +307,7 @@ Phases 0–2 remove the main pain. Phases 3–4 solve the meme task. Phase 5 is 
 3. `⌘S` overwrites the original; `⌘⇧S` saves a copy.
 4. The interface is English only. `README` and `AGENTS.md` are English only.
 5. The project and its git repository stay in OneDrive. Build caches, intermediates and the built app live under `~/Library/Caches/Pixix`.
-6. The source is public under the MIT License. Releases are built by GitHub Actions, signed ad hoc and not notarized; users clear the quarantine flag with one command.
+6. The source is public under the GNU GPL, version 3 (until 0.5.0 it was the MIT License). The players are built on mpv and FFmpeg configured with GPL parts, and the author chose to follow them rather than build a GPL-free FFmpeg. Releases are built by GitHub Actions, signed ad hoc and not notarized; users clear the quarantine flag with one command.
 
 ## 12. Not done
 

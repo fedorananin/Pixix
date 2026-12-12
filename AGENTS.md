@@ -1,6 +1,6 @@
 # Pixix
 
-An image viewer and editor for macOS: it views like Windows 11 Photos, edits with layers like Paint.NET, takes screenshots that are marked up where they are taken, and picks colors from the screen. Written by Fedor Ananin for his own Mac and published as open source under the MIT License at <https://github.com/fedorananin/Pixix>.
+An image viewer and editor for macOS: it views like Windows 11 Photos, edits with layers like Paint.NET, takes screenshots that are marked up where they are taken, and picks colors from the screen. Written by Fedor Ananin for his own Mac and published as open source under the GNU GPL, version 3, at <https://github.com/fedorananin/Pixix>.
 
 The design, its rationale and what is and is not finished are in [PLAN.md](PLAN.md). Read it before changing behavior. User-facing usage is in [README.md](README.md).
 

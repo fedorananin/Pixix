@@ -308,7 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func showAbout(_ sender: Any?) {
         let credits = NSMutableAttributedString(
-            string: "Made by Fedor Ananin.\nOpen source under the MIT License.\n",
+            string: "Made by Fedor Ananin.\nOpen source under the GNU GPL, version 3.\n",
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor]
         )
         credits.append(NSAttributedString(

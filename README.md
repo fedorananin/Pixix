@@ -247,5 +247,7 @@ the front, and it quits without asking about anything.
 
 Made by [Fedor Ananin](https://github.com/fedorananin). Source: <https://github.com/fedorananin/Pixix>.
 
-Released under the [MIT License](LICENSE): use it, change it, ship it, sell it — just keep the copyright notice.
+Copyright © 2026 Fedor Ananin. Released under the [GNU General Public License, version 3](LICENSE): use it,
+change it and pass it on, as long as what you pass on comes with its source under the same license.
+Versions up to 0.5.0 were released under the MIT License and stay under it.
 libwebp, bundled in `Sources/CWebP`, is under its own BSD-style license; see `Sources/CWebP/licenses`.
