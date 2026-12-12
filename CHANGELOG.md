@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.0.0
+
+Pixix now plays video and music and records the screen. Pictures, videos and music each have a player of their
+own. The picture viewer is as it was and opens as fast.
+
+- **A video player that plays anything.** It plays MKV, WebM, AVI, MP4 and MOV, and HEVC with either the
+  `hvc1` or the `hev1` tag, through FFmpeg and libmpv. The window is sized to the video and its controls hide
+  while it plays. It has the keys of Media Player Classic, full screen, audio tracks and subtitles, and saves a
+  frame as a picture (`⌥⌘S`).
+- **Playback works as in Media Player Classic.** A file plays alone, and Next and Previous step through its
+  folder. Files in the playlist play one after another, with repeat all, repeat one or shuffle. A playlist
+  holds videos or music, never both.
+- **An audio player.** It is a small window with the cover, the tags and the format, and the playlist folds out
+  under it. Pixix shows in Control Center as playing, and the media keys and headphone buttons control it.
+- **The players run in a process of their own.** A file that crashes a decoder leaves the editor and the
+  picture windows alone, and the player starts again.
+- **Converting video and sound.** In a player, `⇧⌘E` is Convert:
+  - to MP4 (H.264 or HEVC), WebM, ProRes or a GIF;
+  - into an MP4 or MKV without re-encoding, which turns `hev1` HEVC into the `hvc1` that QuickTime and Photos
+    play;
+  - just the sound, as MP3, AAC, Apple Lossless, FLAC, WAV or Opus, or copied out as it is.
+
+  It converts the whole file or a part of it, shows progress, and a stopped conversion leaves no file behind.
+- **Screen recording.** Select a part of the screen as for a screenshot, press record and choose the sound:
+  the Mac's, the microphone, both or neither. A red frame marks what is being recorded, with the time and a
+  Stop button beside it; neither shows in the video. With both sounds the video gets three sound tracks: the
+  two mixed, which players play, then each on its own for editing. The recording lands in the screenshots
+  folder and opens in the video player.
+- **Settings › Default App** can now make Pixix the app for videos and for music.
+- **Pixix is now under the GNU GPL, version 3,** because the FFmpeg it carries is built with GPL parts.
+  Versions up to 0.5.0 stay under the MIT License.
+- The app is about 40 MB instead of 7, because it now carries the media libraries.
+
 ## 0.5.0
 
 - **Pixix no longer holds on to memory.** Pictures that had been looked at stayed decoded in memory for as long
