@@ -162,6 +162,7 @@ enum MainMenu {
         menu.addItem(item("Repeat: Off", #selector(Player.cycleRepeat(_:))))
         menu.addItem(item("Shuffle", #selector(Player.toggleShuffle(_:))))
         menu.addItem(.separator())
+        menu.addItem(item("Picture in Picture", #selector(VideoPlayerWindowController.togglePictureInPicture(_:)), "p", [.command, .control]))
         menu.addItem(item("Save Frame As…", #selector(VideoPlayerWindowController.saveFrame(_:)), "s", [.command, .option]))
         return menu
     }

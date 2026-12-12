@@ -8,7 +8,9 @@ own. The picture viewer is as it was and opens as fast.
 - **A video player that plays anything.** It plays MKV, WebM, AVI, MP4 and MOV, and HEVC with either the
   `hvc1` or the `hev1` tag, through FFmpeg and libmpv. The window is sized to the video and its controls hide
   while it plays. It has the keys of Media Player Classic, full screen, audio tracks and subtitles, and saves a
-  frame as a picture (`⌥⌘S`).
+  frame as a picture (`⌥⌘S`). A right click on the picture has the tracks, Save Frame, Convert and the rest.
+- **Picture in Picture.** `⌃⌘P` or a button in the controls puts the video in the system's floating window,
+  over every app and every space.
 - **Playback works as in Media Player Classic.** A file plays alone, and Next and Previous step through its
   folder. Files in the playlist play one after another, with repeat all, repeat one or shuffle. A playlist
   holds videos or music, never both.

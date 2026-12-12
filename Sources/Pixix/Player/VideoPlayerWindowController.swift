@@ -12,6 +12,18 @@ final class VideoView: NSView {
     var onClick: (() -> Void)?
     var onDoubleClick: (() -> Void)?
     var onScroll: ((NSEvent) -> Void)?
+    /// The menu of a right click or a Control-click.
+    var onMenu: (() -> NSMenu?)?
+    /// The layer the frames go to while the video floats in Picture in Picture; above the frames, empty otherwise.
+    var pictureLayer: CALayer? {
+        didSet {
+            oldValue?.removeFromSuperlayer()
+            if let pictureLayer {
+                layer?.addSublayer(pictureLayer)
+                pictureLayer.frame = bounds
+            }
+        }
+    }
     private var resizeTimer: Timer?
     private var clickTimer: Timer?
     private var mouseDownEvent: NSEvent?
@@ -39,9 +51,13 @@ final class VideoView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         frameLayer.frame = bounds
+        pictureLayer?.frame = bounds
         CATransaction.commit()
         scheduleResize()
     }
+
+    /// Tells the service the view's size again, after something else decided it for a while.
+    func resendPixelSize() { sendPixelSize() }
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
@@ -81,6 +97,10 @@ final class VideoView: NSView {
     /// A click pauses, as in Media Player Classic; a double click is full screen. The click waits for the
     /// double-click interval to tell the two apart. Dragging moves the window.
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = onMenu?() {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+            return
+        }
         mouseDownEvent = event
         dragged = false
         if event.clickCount == 2 {
@@ -107,6 +127,10 @@ final class VideoView: NSView {
     override func scrollWheel(with event: NSEvent) {
         onScroll?(event)
     }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onMenu?()
+    }
 }
 
 /// The video player: the picture fills the window, the controls float over its bottom edge and go away
@@ -126,6 +150,8 @@ final class VideoPlayerWindowController: PlayerWindowController {
     private var hasSized = false
     private var isFullScreen = false
     private var didReportReady = false
+    /// Made the first time it is asked for, once the player has its number in the service.
+    private var pictureInPicture: PictureInPicture?
     private var message: (symbol: String, title: String, detail: String?, button: String?)?
 
     init() {
@@ -161,7 +187,12 @@ final class VideoPlayerWindowController: PlayerWindowController {
 
         videoView.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(videoView)
-        videoView.onPixelSize = { [weak self] width, height in self?.session.resize(width: width, height: height) }
+        videoView.onPixelSize = { [weak self] width, height in
+            // While the video floats, its window sets the size.
+            guard let self, pictureInPicture?.isActive != true else { return }
+            session.resize(width: width, height: height)
+        }
+        videoView.onMenu = { [weak self] in self?.contextMenu() }
         videoView.onClick = { [weak self] in
             guard let self, model.current != nil else { return }
             session.togglePause()
@@ -236,7 +267,10 @@ final class VideoPlayerWindowController: PlayerWindowController {
     }
 
     private func updateControls() {
-        controlsHost.rootView = AnyView(VideoControlsView(model: model, actions: self, isFullScreen: isFullScreen))
+        controlsHost.rootView = AnyView(VideoControlsView(
+            model: model, actions: self, isFullScreen: isFullScreen,
+            pictureInPicture: PictureInPicture.isSupported ? pictureInPicture?.isActive == true : nil
+        ))
     }
 
     private func bindModel() {
@@ -250,6 +284,13 @@ final class VideoPlayerWindowController: PlayerWindowController {
             if let size = session.videoSize { sizeWindow(to: size) }
             updateMessage()
         }
+        observe { [weak self] in
+            guard let self else { return }
+            let session = session
+            let state = (session.position, session.duration, session.isPaused || session.isAtEnd, session.speed)
+            guard let pictureInPicture, pictureInPicture.isActive else { return }
+            pictureInPicture.update(position: state.0, duration: state.1, paused: state.2, speed: state.3)
+        }
     }
 
     // MARK: Messages
@@ -262,6 +303,8 @@ final class VideoPlayerWindowController: PlayerWindowController {
             current = ("exclamationmark.triangle", "The player stopped", "Something in this file made the player quit. Your other windows are fine.", "Start Again")
         } else if let failure = session.failure {
             current = ("film.stack", "Can’t play this file", failure, nil)
+        } else if pictureInPicture?.isActive == true {
+            current = ("pip", "Playing in Picture in Picture", "The video is in a floating window.", "Bring It Back")
         } else if model.current == nil {
             current = ("play.rectangle", "No video", "Drop a video here, or open one from Finder.", nil)
         } else if session.isLoaded, session.videoSize == nil, !session.tracks.isEmpty, !session.tracks.contains(where: { $0.kind == .video }) {
@@ -273,7 +316,10 @@ final class VideoPlayerWindowController: PlayerWindowController {
         guard let current else { return }
         messageHost.rootView = AnyView(PlayerMessageView(
             symbol: current.0, title: current.1, detail: current.2, buttonTitle: current.3,
-            action: current.3 == nil ? nil : { [weak self] in self?.restartAfterCrash() }
+            action: current.3 == nil ? nil : { [weak self] in
+                guard let self else { return }
+                if pictureInPicture?.isActive == true { pictureInPicture?.stop() } else { restartAfterCrash() }
+            }
         ))
     }
 
@@ -282,6 +328,10 @@ final class VideoPlayerWindowController: PlayerWindowController {
     }
 
     override func serviceCrashed() {
+        // The player comes back under another number; the floating window goes with the old one.
+        pictureInPicture?.stop()
+        pictureInPicture = nil
+        videoView.pictureLayer = nil
         updateMessage()
     }
 
@@ -448,7 +498,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.directoryURL = current.deletingLastPathComponent()
-        panel.nameFieldStringValue = "\(current.deletingPathExtension().lastPathComponent) \(MediaTime.format(session.position).replacingOccurrences(of: ":", with: "."))).png"
+        panel.nameFieldStringValue = "\(current.deletingPathExtension().lastPathComponent) \(MediaTime.format(session.position).replacingOccurrences(of: ":", with: ".")).png"
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             self?.session.saveFrame(to: url)
@@ -456,8 +506,142 @@ final class VideoPlayerWindowController: PlayerWindowController {
     }
 
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(saveFrame(_:)) { return session.videoSize != nil }
-        return super.validateMenuItem(menuItem)
+        switch menuItem.action {
+        case #selector(saveFrame(_:)):
+            return session.videoSize != nil
+        case #selector(togglePictureInPicture(_:)):
+            menuItem.title = pictureInPicture?.isActive == true ? "Exit Picture in Picture" : "Picture in Picture"
+            return PictureInPicture.isSupported && session.videoSize != nil
+        case #selector(toggleFullScreenFromMenu(_:)):
+            menuItem.title = isFullScreen ? "Exit Full Screen" : "Full Screen"
+            return true
+        default:
+            return super.validateMenuItem(menuItem)
+        }
+    }
+
+    // MARK: Picture in Picture
+
+    @objc func togglePictureInPicture(_ sender: Any?) {
+        // The system's floating window would go on the screen of whoever is at the machine.
+        guard !isUnattendedRun, PictureInPicture.isSupported, session.videoSize != nil else { return }
+        makePictureInPicture().toggle()
+    }
+
+    override func togglePictureInPictureFromControls() { togglePictureInPicture(nil) }
+
+    @objc func toggleFullScreenFromMenu(_ sender: Any?) { window?.toggleFullScreen(nil) }
+
+    @discardableResult
+    func makePictureInPicture() -> PictureInPicture {
+        if let pictureInPicture { return pictureInPicture }
+        let picture = PictureInPicture(player: session.id)
+        videoView.pictureLayer = picture.layer
+        picture.onChange = { [weak self] in self?.pictureInPictureChanged() }
+        picture.onRenderSize = { [weak self] width, height in self?.drawForFloatingWindow(width: width, height: height) }
+        picture.onSetPlaying = { [weak self] playing in self?.session.setPaused(!playing) }
+        picture.onSkip = { [weak self] seconds in self?.model.jump(by: seconds) }
+        picture.onRestore = { [weak self] in
+            self?.window?.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+        }
+        picture.onFailure = { [weak self] message in self?.model.showFlash(message) }
+        pictureInPicture = picture
+        return picture
+    }
+
+    private func pictureInPictureChanged() {
+        guard let pictureInPicture else { return }
+        let session = session
+        // The window keeps the note alone, not a frame that stood still when the video left.
+        videoView.frameLayer.isHidden = pictureInPicture.isActive
+        if pictureInPicture.isActive {
+            pictureInPicture.update(
+                position: session.position, duration: session.duration, paused: session.isPaused || session.isAtEnd, speed: session.speed
+            )
+        } else {
+            // Back in the window: drawn at the window's size again.
+            videoView.resendPixelSize()
+        }
+        updateControls()
+        updateMessage()
+    }
+
+    /// The floating window shows the video at this many pixels; the service draws that, at the video's proportions.
+    private func drawForFloatingWindow(width: Int, height: Int) {
+        guard pictureInPicture?.isActive == true, width >= 16, height >= 16 else { return }
+        var size = CGSize(width: width, height: height)
+        if let video = session.videoSize, video.width > 0, video.height > 0 {
+            let fit = min(size.width / video.width, size.height / video.height)
+            size = CGSize(width: video.width * fit, height: video.height * fit)
+        }
+        session.resize(width: Int(size.width.rounded()), height: Int(size.height.rounded()))
+    }
+
+    override func windowWillClose(_ notification: Notification) {
+        pictureInPicture?.stop()
+        super.windowWillClose(notification)
+    }
+
+    // MARK: Context menu
+
+    /// What a right click on the picture offers: what the controls do, and what is otherwise only in the menu bar.
+    func contextMenu() -> NSMenu? {
+        guard model.current != nil else { return nil }
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = [.command], to target: NSMenu? = nil) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            item.target = self
+            (target ?? menu).addItem(item)
+        }
+        add("Play", #selector(togglePlayPause(_:)))
+        menu.addItem(.separator())
+
+        let tracks = session.tracks
+        let audio = tracks.filter { $0.kind == .audio }
+        if !audio.isEmpty {
+            let submenu = NSMenu()
+            for track in audio {
+                let item = NSMenuItem(title: track.label, action: #selector(selectAudioTrack(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = track.id
+                item.state = track.isSelected ? .on : .off
+                submenu.addItem(item)
+            }
+            let item = NSMenuItem(title: "Audio", action: nil, keyEquivalent: "")
+            item.submenu = submenu
+            menu.addItem(item)
+        }
+        let subtitles = tracks.filter { $0.kind == .sub }
+        let submenu = NSMenu()
+        let off = NSMenuItem(title: "Off", action: #selector(selectSubtitleTrack(_:)), keyEquivalent: "")
+        off.target = self
+        off.tag = -1
+        off.state = subtitles.contains { $0.isSelected } ? .off : .on
+        submenu.addItem(off)
+        for track in subtitles {
+            let item = NSMenuItem(title: track.label, action: #selector(selectSubtitleTrack(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = track.id
+            item.state = track.isSelected ? .on : .off
+            submenu.addItem(item)
+        }
+        submenu.addItem(.separator())
+        add("Add Subtitle File…", #selector(chooseSubtitleFile(_:)), to: submenu)
+        let subtitleItem = NSMenuItem(title: "Subtitles", action: nil, keyEquivalent: "")
+        subtitleItem.submenu = submenu
+        menu.addItem(subtitleItem)
+        menu.addItem(.separator())
+
+        if PictureInPicture.isSupported { add("Picture in Picture", #selector(togglePictureInPicture(_:)), "p", [.command, .control]) }
+        add("Full Screen", #selector(toggleFullScreenFromMenu(_:)), "f", [])
+        add("Show Playlist", #selector(togglePlaylist(_:)), "p", [.command, .option])
+        menu.addItem(.separator())
+        add("Save Frame As…", #selector(saveFrame(_:)), "s", [.command, .option])
+        add("Convert…", #selector(exportImage(_:)), "e", [.command, .shift])
+        add("Show in Finder", #selector(revealInFinder(_:)), "r", [.command, .shift])
+        return menu
     }
 
     /// A picture of the window for a snapshot run. The frame is shown as an ordinary image, which an offscreen

@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 @MainActor
 protocol PlayerWindowActions: AnyObject {
     func toggleFullScreenFromControls()
+    func togglePictureInPictureFromControls()
     func addFilesToPlaylist()
     func addSubtitleFile()
     func convertCurrentFile()
@@ -179,6 +180,8 @@ struct VideoControlsView: View {
     @Bindable var model: PlayerModel
     weak var actions: PlayerWindowActions?
     let isFullScreen: Bool
+    /// Nil where the Mac has no Picture in Picture; true while the video floats.
+    var pictureInPicture: Bool?
 
     var body: some View {
         let session = model.session
@@ -202,13 +205,25 @@ struct VideoControlsView: View {
                 Spacer(minLength: 8)
                 SpeedMenu(model: model)
                 TracksMenu(model: model, actions: actions)
-                    .padding(.horizontal, 6)
+                    .padding(.leading, 6)
+                PlayerButton(
+                    symbol: "arrow.left.arrow.right", help: "Convert to Another Format (⇧⌘E)", size: 13,
+                    isEnabled: model.current != nil && session.isLoaded
+                ) { actions?.convertCurrentFile() }
+                    .padding(.trailing, 2)
                 PlayerButton(symbol: model.repeatMode == .one ? "repeat.1" : "repeat", help: "Repeat", size: 13, isOn: model.repeatMode != .off) {
                     model.cycleRepeat()
                 }
                 PlayerButton(symbol: "shuffle", help: "Shuffle", size: 13, isOn: model.shuffles) { model.shuffles.toggle() }
                 PlayerButton(symbol: "list.bullet", help: "Playlist (⌥⌘P)", size: 14, isOn: model.showsPlaylist) {
                     model.showsPlaylist.toggle()
+                }
+                if let pictureInPicture {
+                    PlayerButton(
+                        symbol: pictureInPicture ? "pip.exit" : "pip.enter",
+                        help: pictureInPicture ? "Back from Picture in Picture (⌃⌘P)" : "Picture in Picture (⌃⌘P)", size: 13,
+                        isEnabled: session.videoSize != nil
+                    ) { actions?.togglePictureInPictureFromControls() }
                 }
                 PlayerButton(
                     symbol: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",

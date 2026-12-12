@@ -81,6 +81,11 @@ MKV, WebM, AVI, MP4, MOV, MPEG-TS, FLV, WMV, with H.264, HEVC, AV1, VP9 and the 
 hardware where the Mac can. Subtitles inside the file and next to it are picked up; others can be added from
 the subtitles button.
 
+A right click on the picture offers the audio track, the subtitles, Picture in Picture, full screen, the
+playlist, Save Frame, Convert and Show in Finder. **Picture in Picture** (`⌃⌘P`, or its button in the
+controls) moves the video into the system's floating window, which stays over every app and every space and
+has play, pause and skip of its own; the player window says where the video went and brings it back.
+
 | Action | How |
 |---|---|
 | Play, pause | `Space`, a click on the picture |
@@ -94,6 +99,8 @@ the subtitles button.
 | Full screen | `F`, a double click; `Esc` leaves it |
 | Playlist | `⌥⌘P`; `⌥⌘O` adds files to it |
 | Save the frame as a picture | `⌥⌘S` |
+| Picture in Picture | `⌃⌘P` |
+| Convert | `⇧⌘E`, or the ⇄ button |
 
 Playback works like Media Player Classic. Opening a file plays just that file, and Next and Previous step
 through the other videos in its folder. Files put in the playlist (with **+**, `⌥⌘O`, or by dropping them on the
@@ -120,7 +127,8 @@ Pixix shows in Control Center as playing, and the media keys and headphone butto
 
 ## Converting video and sound
 
-`⇧⌘E` in a player is **Convert**: MP4 (H.264 or HEVC), WebM, ProRes, an animated GIF, or the sound alone as MP3,
+`⇧⌘E` in a player is **Convert**, also in **File**, in the right-click menu and behind the ⇄ button of the
+video player: MP4 (H.264 or HEVC), WebM, ProRes, an animated GIF, or the sound alone as MP3,
 AAC, Apple Lossless, FLAC, WAV or Opus, from the whole file or a part of it. **MP4 — without re-encoding** puts
 the same streams in an MP4 in seconds; an HEVC video that QuickTime and Photos refuse because of its `hev1` tag
 comes out as one they play. **Sound as it is** takes the sound out of a video without touching it. The result

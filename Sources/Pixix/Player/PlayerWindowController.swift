@@ -16,7 +16,7 @@ final class PlayerWindow: NSWindow {
 
 /// What the video and the audio player have in common: the model, the menu commands, the keys, opening files.
 @MainActor
-class PlayerWindowController: NSWindowController, NSWindowDelegate, PlayerWindowActions {
+class PlayerWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation, PlayerWindowActions {
     let model: PlayerModel
     var session: PlayerSession { model.session }
     /// Called once, when the first frame is on screen or, for sound, when the file is open. For diagnostics.
@@ -174,6 +174,10 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, PlayerWindow
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
     @objc func exportImage(_ sender: Any?) { convertCurrentFile() }
+    @objc func chooseSubtitleFile(_ sender: Any?) { addSubtitleFile() }
+    /// A track chosen in a menu that lists them; the item's tag is the track's id, -1 for no subtitles.
+    @objc func selectAudioTrack(_ sender: NSMenuItem) { session.selectTrack(.audio, id: sender.tag) }
+    @objc func selectSubtitleTrack(_ sender: NSMenuItem) { session.selectTrack(.sub, id: sender.tag < 0 ? nil : sender.tag) }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
@@ -208,12 +212,13 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, PlayerWindow
         }
     }
 
-    /// Conversion arrives with its own commit; until then the item stays off.
+    /// Off without the bundled converter, and until the file is open.
     var canConvert: Bool { ConversionJob.converterURL != nil && session.isLoaded }
 
     // MARK: PlayerWindowActions
 
     func toggleFullScreenFromControls() { window?.toggleFullScreen(nil) }
+    func togglePictureInPictureFromControls() {}
 
     func addFilesToPlaylist() {
         guard let window else { return }

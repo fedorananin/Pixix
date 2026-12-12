@@ -1,4 +1,5 @@
 import AppKit
+import CoreMedia
 import PixixMedia
 
 /// Scripted scenarios for the players, run with `--snapshot out.png --demo <name> movie.mp4`. Each prints what
@@ -104,6 +105,57 @@ extension PlayerWindowController {
                     printState("after")
                     done()
                 }
+            }
+        case "video-pip":
+            // The way the frames take while the video floats, without asking for the system's floating window,
+            // which would go on the screen: frames to the Picture in Picture layer, then back to the window.
+            guard let video = self as? VideoPlayerWindowController else { return done() }
+            after(1.0) { [self] in
+                let picture = video.makePictureInPicture()
+                print("Picture in Picture supported: \(PictureInPicture.isSupported)")
+                picture.routeFramesWithoutWindow(true)
+                after(1.5) { [self] in
+                    let timebase = picture.layer.controlTimebase.map { CMTimebaseGetTime($0).seconds } ?? -1
+                    print(String(format: "to the floating layer: %d frames, renderer %@, its clock at %.2f s with the player at %.2f s",
+                                 picture.framesShown, picture.rendererStatus, timebase, session.position))
+                    picture.routeFramesWithoutWindow(false)
+                    FrameRouter.shared.startCounting(player: session.id)
+                    after(1.0) { [self] in
+                        let back = FrameRouter.shared.stopCounting(player: session.id).count
+                        print("back in the window: \(back) frames in a second, layer shows a surface: \(FrameRouter.shared.currentSurface(player: session.id) != nil)")
+                        picture.routeFramesWithoutWindow(true)
+                        after(0.4) { done() }
+                    }
+                }
+            }
+        case "video-menu":
+            guard let video = self as? VideoPlayerWindowController else { return done() }
+            after(1.0) {
+                guard let menu = video.contextMenu() else {
+                    print("no menu")
+                    return done()
+                }
+                func list(_ menu: NSMenu, indent: String) {
+                    menu.update()
+                    for item in menu.items {
+                        if item.isSeparatorItem { print("\(indent)—"); continue }
+                        let key = item.keyEquivalent.isEmpty ? "" : "  [\(KeyCombo.symbols(for: item.keyEquivalentModifierMask))\(item.keyEquivalent.uppercased())]"
+                        print("\(indent)\(item.state == .on ? "✓ " : "")\(item.title)\(item.isEnabled ? "" : " (off)")\(key)")
+                        if let submenu = item.submenu { list(submenu, indent: indent + "    ") }
+                    }
+                }
+                print("while \(video.session.isPaused ? "paused" : "playing"):")
+                list(menu, indent: "  ")
+                // The menu bar's commands, asked the way AppKit asks the window in front.
+                let validator: NSMenuItemValidation = video
+                for title in ["File", "Playback"] {
+                    guard let items = NSApp.mainMenu?.item(withTitle: title)?.submenu?.items else { continue }
+                    let shown = items.filter { !$0.isSeparatorItem && $0.action.map { video.responds(to: $0) } == true }.map { item in
+                        validator.validateMenuItem(item) ? item.title : "[\(item.title)]"
+                    }
+                    print("\(title): \(shown.joined(separator: ", "))")
+                }
+                done()
             }
         case "video-convert", "audio-convert":
             after(0.8) { [self] in runConversionScript(done: done) }
