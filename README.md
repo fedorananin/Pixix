@@ -81,6 +81,11 @@ MKV, WebM, AVI, MP4, MOV, MPEG-TS, FLV, WMV, with H.264, HEVC, AV1, VP9 and the 
 hardware where the Mac can. Subtitles inside the file and next to it are picked up; others can be added from
 the subtitles button.
 
+The subtitles button says which sound and which subtitles are on, by the names the file gives them, and a note
+in the window names the track each time it changes. **Settings › General › Video** sets the languages a video
+starts with: the sound, and the subtitles or none. Subtitles in the chosen language stay off when the sound is
+already in it, unless that is switched on too. A file without the language plays what it chose itself.
+
 A right click on the picture offers the audio track, the subtitles, Picture in Picture, full screen, the
 playlist, Save Frame, Convert and Show in Finder. **Picture in Picture** (`⌃⌘P`, or its button in the
 controls) moves the video into the system's floating window, which stays over every app and every space and

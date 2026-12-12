@@ -132,7 +132,8 @@ struct SpeedMenu: View {
     static func label(_ speed: Double) -> String { String(format: "%gx", speed) }
 }
 
-/// Audio tracks and subtitles, when a file has a choice of them.
+/// Audio tracks and subtitles. The button says which are on: the sound when the file has more than one, and
+/// the subtitles when it has any. The menu marks them with the system's own checkmarks.
 struct TracksMenu: View {
     let model: PlayerModel
     weak var actions: PlayerWindowActions?
@@ -141,35 +142,54 @@ struct TracksMenu: View {
         let tracks = model.session.tracks
         let audio = tracks.filter { $0.kind == .audio }
         let subtitles = tracks.filter { $0.kind == .sub }
+        let audioOn = audio.first { $0.isSelected }
+        let subtitleOn = subtitles.first { $0.isSelected }
         Menu {
             if audio.count > 1 {
-                Section("Audio") {
-                    ForEach(audio) { track in
-                        Button { model.session.selectTrack(.audio, id: track.id) } label: { checked(track.label, track.isSelected) }
-                    }
+                Picker("Audio", selection: Binding(
+                    get: { audioOn?.id ?? -1 },
+                    set: { model.chooseTrack(.audio, id: $0) }
+                )) {
+                    ForEach(audio) { Text(verbatim: $0.label).tag($0.id) }
                 }
+                .pickerStyle(.inline)
             }
-            Section("Subtitles") {
-                Button { model.session.selectTrack(.sub, id: nil) } label: { checked("Off", !subtitles.contains { $0.isSelected }) }
-                ForEach(subtitles) { track in
-                    Button { model.session.selectTrack(.sub, id: track.id) } label: { checked(track.label, track.isSelected) }
-                }
-                Button("Add Subtitle File…") { actions?.addSubtitleFile() }
+            Picker("Subtitles", selection: Binding(
+                get: { subtitleOn?.id ?? -1 },
+                set: { model.chooseTrack(.sub, id: $0 < 0 ? nil : $0) }
+            )) {
+                Text("Off").tag(-1)
+                ForEach(subtitles) { Text(verbatim: $0.label).tag($0.id) }
             }
+            .pickerStyle(.inline)
+            Divider()
+            Button("Add Subtitle File…") { actions?.addSubtitleFile() }
         } label: {
-            Image(systemName: subtitles.contains { $0.isSelected } ? "captions.bubble.fill" : "captions.bubble")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
+            HStack(spacing: 5) {
+                Image(systemName: subtitleOn != nil ? "captions.bubble.fill" : "captions.bubble")
+                    .font(.system(size: 14, weight: .semibold))
+                if let summary = summary(audio: audio.count > 1 ? audioOn : nil, subtitles: subtitles.isEmpty ? nil : subtitleOn, hasSubtitles: !subtitles.isEmpty) {
+                    Text(verbatim: summary)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 220, alignment: .leading)
+                }
+            }
+            .foregroundStyle(.white)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .fixedSize()
+        .fixedSize(horizontal: false, vertical: true)
         .help("Audio and Subtitles")
     }
 
-    @ViewBuilder
-    private func checked(_ title: String, _ on: Bool) -> some View {
-        if on { Label(title, systemImage: "checkmark") } else { Text(verbatim: title) }
+    /// "Single voice, Goblin · Russian": the sound, then the subtitles, each only where there is a choice.
+    private func summary(audio: PlayerSession.Track?, subtitles: PlayerSession.Track?, hasSubtitles: Bool) -> String? {
+        var parts: [String] = []
+        if let audio { parts.append(audio.shortLabel) }
+        if hasSubtitles { parts.append(subtitles.map { "CC \($0.shortLabel)" } ?? "CC Off") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 

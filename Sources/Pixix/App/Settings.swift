@@ -109,6 +109,12 @@ final class Settings {
         defaults.set(value, forKey: "\(kind.rawValue)Shuffle")
     }
 
+    /// The audio and subtitle languages a video starts with.
+    var trackLanguages: TrackLanguages {
+        get { decode("trackLanguages") ?? TrackLanguages() }
+        set { encode(newValue, "trackLanguages") }
+    }
+
     /// The Convert dialog of each player, as it was last used.
     func conversion(for kind: MediaKind) -> ConversionSettings? { decode("\(kind.rawValue)Conversion") }
 

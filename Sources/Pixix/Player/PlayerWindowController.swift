@@ -176,8 +176,8 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     @objc func exportImage(_ sender: Any?) { convertCurrentFile() }
     @objc func chooseSubtitleFile(_ sender: Any?) { addSubtitleFile() }
     /// A track chosen in a menu that lists them; the item's tag is the track's id, -1 for no subtitles.
-    @objc func selectAudioTrack(_ sender: NSMenuItem) { session.selectTrack(.audio, id: sender.tag) }
-    @objc func selectSubtitleTrack(_ sender: NSMenuItem) { session.selectTrack(.sub, id: sender.tag < 0 ? nil : sender.tag) }
+    @objc func selectAudioTrack(_ sender: NSMenuItem) { model.chooseTrack(.audio, id: sender.tag) }
+    @objc func selectSubtitleTrack(_ sender: NSMenuItem) { model.chooseTrack(.sub, id: sender.tag < 0 ? nil : sender.tag) }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {

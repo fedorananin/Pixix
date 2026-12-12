@@ -61,6 +61,35 @@ final class SettingsModel {
         didSet { Settings.shared.keepsOriginalInTrash = keepsOriginalInTrash }
     }
 
+    // MARK: Video
+
+    var audioLanguage = Settings.shared.trackLanguages.audio {
+        didSet { Settings.shared.trackLanguages.audio = audioLanguage }
+    }
+
+    var subtitles = Settings.shared.trackLanguages.subtitles {
+        didSet { Settings.shared.trackLanguages.subtitles = subtitles }
+    }
+
+    var subtitlesWithMatchingAudio = Settings.shared.trackLanguages.subtitlesWithMatchingAudio {
+        didSet { Settings.shared.trackLanguages.subtitlesWithMatchingAudio = subtitlesWithMatchingAudio }
+    }
+
+    /// The languages to choose from, by name: the user's own first, as macOS lists them, then the common ones
+    /// in alphabetical order. A language chosen earlier stays on the list.
+    var languages: [(code: String, name: String)] {
+        let english = Locale(identifier: "en")
+        func name(_ code: String) -> String { english.localizedString(forLanguageCode: code) ?? code }
+        var own: [String] = []
+        for identifier in Locale.preferredLanguages {
+            if let code = Locale(identifier: identifier).language.languageCode?.identifier, !own.contains(code) { own.append(code) }
+        }
+        var chosen: [String] = [audioLanguage]
+        if case let .language(code) = subtitles { chosen.append(code) }
+        let rest = Set(TrackLanguages.common + chosen.filter { !$0.isEmpty }).subtracting(own).sorted { name($0) < name($1) }
+        return (own + rest).map { ($0, name($0)) }
+    }
+
     /// True for a scripted picture of the window: the options of screenshots and of the color picker are laid
     /// out although both are off. Nothing is switched on for it; the observers below run even when set from
     /// an initializer.
@@ -323,6 +352,23 @@ struct SettingsView: View {
                         .frame(width: 36, alignment: .trailing)
                 }
             }
+        }
+        Section("Video") {
+            Picker("Audio", selection: $model.audioLanguage) {
+                Text("As the file says").tag("")
+                Divider()
+                ForEach(model.languages, id: \.code) { Text(verbatim: $0.name).tag($0.code) }
+            }
+            Picker("Subtitles", selection: $model.subtitles) {
+                Text("As the file says").tag(TrackLanguages.Subtitles.fromFile)
+                Text("Off").tag(TrackLanguages.Subtitles.off)
+                Divider()
+                ForEach(model.languages, id: \.code) { Text(verbatim: $0.name).tag(TrackLanguages.Subtitles.language($0.code)) }
+            }
+            if case .language = model.subtitles {
+                Toggle("Also when the sound is in that language", isOn: $model.subtitlesWithMatchingAudio)
+            }
+            note("A video starts with the sound and the subtitles in these languages when it has them, and with what the file chose otherwise. The player's subtitles button changes them for the video that plays.")
         }
         Section("Saving") {
             Toggle("Keep the original in the Trash on the first Save", isOn: $model.keepsOriginalInTrash)

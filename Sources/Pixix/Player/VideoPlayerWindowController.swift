@@ -285,6 +285,11 @@ final class VideoPlayerWindowController: PlayerWindowController {
             updateMessage()
         }
         observe { [weak self] in
+            // A pause brings the controls up, as in other players; they stay while it lasts.
+            guard let self, session.isPaused, model.current != nil else { return }
+            setControlsVisible(true)
+        }
+        observe { [weak self] in
             guard let self else { return }
             let session = session
             let state = (session.position, session.duration, session.isPaused || session.isAtEnd, session.speed)

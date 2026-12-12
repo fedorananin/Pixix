@@ -18,6 +18,13 @@ final class PlayerSession {
         let isExternal: Bool
         let isAlbumArt: Bool
 
+        /// What the controls show of the track chosen: its name, or its language when it has none.
+        var shortLabel: String {
+            if let title, !title.isEmpty { return title }
+            if let language, !language.isEmpty { return Locale.current.localizedString(forLanguageCode: language) ?? language }
+            return "Track \(id)"
+        }
+
         /// What a menu calls it: "English — Commentary (AC-3)".
         var label: String {
             var parts: [String] = []
@@ -162,7 +169,9 @@ final class PlayerSession {
         PlayerConnection.shared.service?.command(player: id, arguments: arguments)
     }
 
-    func load(_ url: URL, at start: Double? = nil, paused: Bool = false) {
+    /// Opens a file. `languages` picks its audio and subtitles; by default those of Settings, and in a run from
+    /// the terminal the file's own, so that what the author set does not change what a scenario prints.
+    func load(_ url: URL, at start: Double? = nil, paused: Bool = false, languages: TrackLanguages? = nil) {
         self.url = url
         failure = nil
         isLoaded = false
@@ -176,6 +185,7 @@ final class PlayerSession {
         chapters = []
         var options = ["pause=\(paused ? "yes" : "no")"]
         if let start, start > 0 { options.append("start=\(start)") }
+        options += (languages ?? (isUnattendedRun ? TrackLanguages() : Settings.shared.trackLanguages)).mpvOptions
         // `loadfile <url> replace <index> <options>`; -1 is the index mpv wants when options follow.
         command("loadfile", url.path(percentEncoded: false), "replace", "-1", options.joined(separator: ","))
     }

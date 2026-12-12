@@ -128,6 +128,45 @@ extension PlayerWindowController {
                     }
                 }
             }
+        case "video-languages":
+            // Opens the file again with each setting of Settings › Video and prints what mpv chose, then switches
+            // the sound the way the menu does. Settings themselves are not touched.
+            let cases: [(String, TrackLanguages)] = [
+                ("as the file says", TrackLanguages()),
+                ("English sound, Russian subtitles", TrackLanguages(audio: "en", subtitles: .language("ru"))),
+                ("Russian sound, Russian subtitles", TrackLanguages(audio: "ru", subtitles: .language("ru"))),
+                ("the same, also with matching sound", TrackLanguages(audio: "ru", subtitles: .language("ru"), subtitlesWithMatchingAudio: true)),
+                ("English sound, subtitles off", TrackLanguages(audio: "en", subtitles: .off)),
+                ("a language the file lacks", TrackLanguages(audio: "ja", subtitles: .language("ja"))),
+            ]
+            func chosen() -> String {
+                let tracks = session.tracks
+                let audio = tracks.first { $0.kind == .audio && $0.isSelected }
+                let sub = tracks.first { $0.kind == .sub && $0.isSelected }
+                return "audio \(audio.map { "#\($0.id) \($0.label)" } ?? "none"), subtitles \(sub.map { "#\($0.id) \($0.label)" } ?? "off")"
+            }
+            func run(_ index: Int) {
+                guard index < cases.count, let url = model.current else {
+                    if let other = session.tracks.first(where: { $0.kind == .audio && !$0.isSelected }) {
+                        model.chooseTrack(.audio, id: other.id)
+                        after(0.6) { [self] in
+                            print("chose audio #\(other.id): \(chosen()); note \"\(model.flash ?? "-")\"")
+                            // Paused, the controls stay up for the picture, with what the tracks button says.
+                            session.setPaused(true)
+                            after(0.4) { done() }
+                        }
+                    } else {
+                        done()
+                    }
+                    return
+                }
+                session.load(url, languages: cases[index].1)
+                after(0.9) { [self] in
+                    print("\(cases[index].0): \(chosen())")
+                    run(index + 1)
+                }
+            }
+            after(0.9) { run(0) }
         case "video-menu":
             guard let video = self as? VideoPlayerWindowController else { return done() }
             after(1.0) {

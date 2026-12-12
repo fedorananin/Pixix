@@ -220,6 +220,13 @@ final class PlayerModel {
         showFlash(session.isMuted ? "Muted" : "Volume \(Int(session.volume.rounded()))%")
     }
 
+    /// Switches the audio or the subtitles and says which it is now; nil turns subtitles off.
+    func chooseTrack(_ kind: PlayerSession.Track.Kind, id: Int?) {
+        session.selectTrack(kind, id: id)
+        let name = id.flatMap { id in session.tracks.first { $0.kind == kind && $0.id == id }?.label } ?? "Off"
+        showFlash(kind == .sub ? "Subtitles: \(name)" : "Audio: \(name)")
+    }
+
     func changeSpeed(to value: Double) {
         session.setSpeed(value)
         showFlash(String(format: "Speed %gx", value))
