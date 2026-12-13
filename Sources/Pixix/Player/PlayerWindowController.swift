@@ -58,8 +58,17 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
         }
     }
 
-    /// A picture of the window for a snapshot run, or of the dialog on it when one is open.
+    /// A picture of the window for a snapshot run, or of the dialog or the panel on it when one is open.
     final func writeSnapshot(to url: URL) {
+        if let popover = NSApp.windows.first(where: { $0.isVisible && $0 !== window && String(describing: type(of: $0)).contains("Popover") }),
+           let view = popover.contentView?.superview ?? popover.contentView {
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try? bitmap.representation(using: .png, properties: [:])?.write(to: url)
+            return
+        }
         guard let sheet = window?.attachedSheet, let view = sheet.contentView?.superview ?? sheet.contentView else {
             return writeWindowSnapshot(to: url)
         }

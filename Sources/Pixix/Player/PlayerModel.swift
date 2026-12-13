@@ -15,6 +15,8 @@ final class PlayerModel {
     var showsPlaylist = false
     /// The controls are up: the mouse moved, or playback is paused.
     var showsControls = true
+    /// The panel of Dialogue Boost is open; the controls stay up meanwhile.
+    var showsDialoguePanel = false
     /// While the seek bar is being dragged, where it is; the player follows a moment later.
     var scrubPosition: Double?
     /// A short note in the middle of the window, such as the volume after a turn of the wheel.
@@ -225,6 +227,13 @@ final class PlayerModel {
         session.selectTrack(kind, id: id)
         let name = id.flatMap { id in session.tracks.first { $0.kind == kind && $0.id == id }?.label } ?? "Off"
         showFlash(kind == .sub ? "Subtitles: \(name)" : "Audio: \(name)")
+    }
+
+    func toggleDialogueBoost() {
+        var boost = session.dialogueBoost
+        boost.isOn.toggle()
+        session.setDialogueBoost(boost)
+        showFlash(boost.isOn ? "Dialogue Boost on" : "Dialogue Boost off")
     }
 
     func changeSpeed(to value: Double) {

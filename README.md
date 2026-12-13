@@ -98,7 +98,14 @@ starts with: the sound, and the subtitles or none. Subtitles in the chosen langu
 already in it, unless that is switched on too. A file without the language plays what it chose itself. While
 the controls are up, the subtitles rise above them.
 
-A right click on the picture offers the audio track, the subtitles, Picture in Picture, full screen, the
+**Dialogue Boost** (`D`, or the button with a speaking head in the controls) is for films whose speech is quiet
+and whose shots and explosions are not, watched at night with the volume low. It raises the voices over the rest
+and evens out loud and quiet, and its panel has a slider for each: **Voice** and **Even Out Loudness**. In a 5.1
+or 7.1 track the voices have a channel of their own, and that channel is raised; in stereo, the middle of the
+picture, where voices are mixed. Every change is heard at once, with no pause in the sound. The boost belongs to
+the window: it stays on from one file to the next and starts off in a new window.
+
+A right click on the picture offers the audio track, the subtitles, Dialogue Boost, Picture in Picture, full screen, the
 playlist, Save Frame, Convert and Show in Finder. **Picture in Picture** (`⌃⌘P`, or its button in the
 controls) shrinks the window to a small player that floats over every app, every space and full-screen apps,
 with the seek bar, play and pause, and the keys still working. Drag it anywhere and resize it; it comes back to the
@@ -110,6 +117,7 @@ same place next time. A double click, `⌃⌘P` or its button returns the full w
 | Back, forward | `←` `→`: 1% of the length while playing (Settings › General › Playback makes it 2, 5 or 10%, or 5 to 30 seconds), one frame while paused; with `⇧`, 30 seconds; sideways on the trackpad |
 | Volume | `↑` `↓`, the mouse wheel, up and down on the trackpad |
 | Mute | `M` |
+| Dialogue Boost | `D` |
 | Frame by frame | `,` `.` |
 | Slower, faster, normal speed | `[` `]` `0` |
 | Previous, next file | `Page Up` `Page Down`, the buttons next to Play |

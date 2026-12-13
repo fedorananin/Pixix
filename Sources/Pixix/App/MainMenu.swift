@@ -152,6 +152,7 @@ enum MainMenu {
         menu.addItem(item("Volume Up", #selector(Player.volumeUp(_:))))
         menu.addItem(item("Volume Down", #selector(Player.volumeDown(_:))))
         menu.addItem(item("Mute", #selector(Player.toggleMute(_:))))
+        menu.addItem(item("Dialogue Boost", #selector(VideoPlayerWindowController.toggleDialogueBoost(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Faster", #selector(Player.playFaster(_:))))
         menu.addItem(item("Slower", #selector(Player.playSlower(_:))))

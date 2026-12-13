@@ -215,9 +215,13 @@ extension PlayerWindowController {
                 }
                 done()
             }
+        case "video-dialogue":
+            runDialogueScript(done: done)
         case "video-convert", "audio-convert":
             after(0.8) { [self] in runConversionScript(done: done) }
         case "video-crash", "audio-crash":
+            // The boost on before the crash must come back with the player.
+            if model.kind == .video { session.setDialogueBoost(DialogueBoost(isOn: true, voice: 0.8)) }
             after(1.0) { [self] in
                 printState("before")
                 guard let pid = PlayerConnection.shared.servicePID else {
@@ -233,6 +237,9 @@ extension PlayerWindowController {
                         // launchd starts a service again no sooner than ten seconds after it last started.
                         after(12.0) { [self] in
                             print("service now pid \(PlayerConnection.shared.servicePID.map(String.init) ?? "-"), crashed: \(session.serviceCrashed)")
+                            if model.kind == .video {
+                                print("dialogue boost in mpv's filters: \(session.dialogueGraph?.contains("mlev=1.8000") == true ? "yes, voice 80%" : "no")")
+                            }
                             printState("after starting again")
                             done()
                         }
@@ -315,6 +322,72 @@ extension PlayerWindowController {
             }
         }
         run(0)
+    }
+
+    /// Dialogue Boost turned on, its sliders moved, a seek, off and on again, with what mpv has in its filter list
+    /// at each step. Nothing may reload the file: the position goes on from step to step. The snapshot is of
+    /// the panel, opened from the button, while paused.
+    private func runDialogueScript(done: @escaping @MainActor () -> Void) {
+        let after = { (delay: Double, step: @escaping @MainActor () -> Void) in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated(step) }
+        }
+        func values(_ graph: String?) -> String {
+            guard let graph else { return "not in the filters" }
+            // The values the sliders move, as the graph string carries them.
+            return ["mlev", "slev", "g", "threshold", "ratio", "makeup"].compactMap { name in
+                let pattern = try? Regex<(Substring, Substring)>("[:=]\(name)=([0-9.]+)")
+                return pattern.flatMap { graph.firstMatch(of: $0) }.map { "\(name) \($0.1)" }
+            }.joined(separator: ", ")
+        }
+        func report(_ label: String) {
+            let boost = session.dialogueBoost
+            print(String(format: "%@: %@, voice %.2f, leveling %.2f, at %.2f s %@; mpv: %@; failed commands %d",
+                         label, boost.isOn ? "on" : "off", boost.voice, boost.leveling, session.position,
+                         session.isPaused ? "paused" : "playing", values(session.dialogueGraph), session.failedCommands.count))
+        }
+        func set(_ change: (inout DialogueBoost) -> Void) {
+            var boost = session.dialogueBoost
+            change(&boost)
+            session.setDialogueBoost(boost)
+        }
+        after(0.8) { [self] in
+            print("sound: \(session.channels ?? "-"), \(session.channelCount.map(String.init) ?? "-") channels, \(session.audioCodec ?? "-")")
+            report("before")
+            send(keyCode: 2, modifiers: [])
+            after(0.6) { [self] in
+                report("D pressed")
+                set { $0.voice = 1 }
+                after(0.3) { [self] in
+                    report("voice to 100%, live")
+                    after(1.2) { [self] in
+                        report("a second later, written to the filter")
+                        set { $0.leveling = 1 }
+                        session.seek(to: 0.2)
+                        after(0.6) { [self] in
+                            report("leveling to 100% and a seek at once")
+                            set { $0.leveling = 0; $0.voice = 0 }
+                            after(1.3) { [self] in
+                                report("both to 0%")
+                                send(keyCode: 2, modifiers: [])
+                                after(0.6) { [self] in
+                                    report("D again")
+                                    set { $0 = DialogueBoost(isOn: true) }
+                                    after(0.6) { [self] in
+                                        report("on at the middle")
+                                        if !session.failedCommands.isEmpty {
+                                            print("mpv said: \(session.failedCommands.joined(separator: "; "))")
+                                        }
+                                        session.setPaused(true)
+                                        model.showsDialoguePanel = true
+                                        after(0.8) { done() }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// What Next would play, without leaving the current file for good: for printing a shuffle.

@@ -60,6 +60,13 @@ final class PlayerSession {
     private(set) var frameRate: Double?
     private(set) var sampleRate: Int?
     private(set) var channels: String?
+    /// How many channels the sound has as decoded, before any filter.
+    private(set) var channelCount: Int?
+    /// The layout of the sound as decoded, as mpv names it: "5.1", "stereo".
+    @ObservationIgnored private var channelLayout: String?
+    /// Speech raised over the rest of the sound. It belongs to this player alone and stays with it from file to
+    /// file; nothing of it is saved.
+    private(set) var dialogueBoost = DialogueBoost.standard
     private(set) var isSeekable = true
     /// Why the last file could not be played.
     private(set) var failure: String?
@@ -134,6 +141,8 @@ final class PlayerSession {
         }
         isOpen = true
         serviceCrashed = false
+        // A player started again after a crash has no filters; give it back the boost before the file.
+        if dialogueBoost.isOn { commitDialogueBoost() }
         for arguments in queuedCommands { PlayerConnection.shared.service?.command(player: id, arguments: arguments) }
         queuedCommands = []
         // The view asked for its size before the player existed, or before the service went away.
@@ -147,6 +156,7 @@ final class PlayerSession {
 
     func close() {
         guard started else { return }
+        dialogueCommitTimer?.invalidate()
         isHeld = false
         PlayerConnection.shared.service?.close(player: id)
         FrameRouter.shared.detach(player: id)
@@ -172,6 +182,7 @@ final class PlayerSession {
     /// Opens a file. `languages` picks its audio and subtitles; by default those of Settings, and in a run from
     /// the terminal the file's own, so that what the author set does not change what a scenario prints.
     func load(_ url: URL, at start: Double? = nil, paused: Bool = false, languages: TrackLanguages? = nil) {
+        commitDialogueBoostIfChanged()
         self.url = url
         failure = nil
         isLoaded = false
@@ -220,12 +231,14 @@ final class PlayerSession {
 
     /// Seeks to a time. A drag of the bar seeks to keyframes as it goes and exactly when it lets go.
     func seek(to time: Double, exact: Bool = true) {
+        commitDialogueBoostIfChanged()
         let target = max(0, duration > 0 ? min(time, duration) : time)
         position = target
         command("seek", String(target), exact ? "absolute+exact" : "absolute+keyframes")
     }
 
     func seek(by seconds: Double) {
+        commitDialogueBoostIfChanged()
         command("seek", String(seconds), "relative+exact")
     }
 
@@ -275,6 +288,60 @@ final class PlayerSession {
     }
 
     @ObservationIgnored private(set) var subtitlePosition = 100
+
+    // MARK: Dialogue
+
+    /// Turns the boost on or off, or changes how strong it is, while the sound plays.
+    ///
+    /// Turning it on or off puts the chain in mpv's filters or takes it out, which mpv does without stopping the
+    /// sound. A slider only changes values of the running filters, with `af-command`, at once and without a gap.
+    /// mpv builds its filters again from their string after a seek and with the next file, so once the sliders
+    /// rest the string is set again with the new values; until then a seek would bring back the old ones, which
+    /// is why that also happens at once before a seek.
+    func setDialogueBoost(_ boost: DialogueBoost) {
+        let old = dialogueBoost
+        guard boost != old else { return }
+        dialogueBoost = boost
+        guard boost.isOn else {
+            dialogueCommitTimer?.invalidate()
+            dialogueCommitTimer = nil
+            committedDialogue = nil
+            command("af", "remove", "@\(DialogueBoost.label)")
+            return
+        }
+        guard old.isOn, committedDialogue != nil else { return commitDialogueBoost() }
+        // Only the values that moved: a slider changes three of the six.
+        for (arguments, before) in zip(boost.commands, old.commands) where arguments != before { sendNow(arguments) }
+        dialogueCommitTimer?.invalidate()
+        dialogueCommitTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.commitDialogueBoostIfChanged() }
+        }
+    }
+
+    /// The values in mpv's filter string, which a rebuilt chain starts from, and the layout it ends in.
+    @ObservationIgnored private var committedDialogue: DialogueBoost?
+    @ObservationIgnored private var committedLayout: String?
+    @ObservationIgnored private var dialogueCommitTimer: Timer?
+
+    private func commitDialogueBoost() {
+        dialogueCommitTimer?.invalidate()
+        dialogueCommitTimer = nil
+        committedDialogue = dialogueBoost
+        committedLayout = channelLayout
+        // `add` with a label already in the list replaces that entry where it stands, and leaves any other.
+        command("af", "add", dialogueBoost.filter(layout: channelLayout))
+    }
+
+    private func commitDialogueBoostIfChanged() {
+        guard dialogueBoost.isOn, committedDialogue != dialogueBoost else { return }
+        commitDialogueBoost()
+    }
+
+    /// A command for the running player only: one that means nothing to a player yet to start is dropped.
+    private func sendNow(_ arguments: [String]) {
+        guard isOpen else { return }
+        PlayerConnection.shared.service?.command(player: id, arguments: arguments)
+    }
 
     func addSubtitles(_ url: URL) {
         command("sub-add", url.path(percentEncoded: false), "select")
@@ -330,6 +397,8 @@ final class PlayerSession {
         serviceCrashed = true
         started = false
         isOpen = false
+        dialogueCommitTimer?.invalidate()
+        committedDialogue = nil
         // The player that comes back starts with the subtitles in their own place.
         subtitlePosition = 100
         isHeld = false
@@ -363,6 +432,7 @@ final class PlayerSession {
             }
         case let .failure(message):
             trace("player: \(message)")
+            failedCommands = (failedCommands + [message]).suffix(20)
         }
         updateHold()
     }
@@ -402,15 +472,28 @@ final class PlayerSession {
         case "audio-params":
             sampleRate = value["samplerate"].int
             channels = value["hr-channels"].string ?? value["channels"].string
+            channelCount = value["channel-count"].int
+            // Between files mpv reports no format for a moment; the chain is rebuilt for the next one's layout.
+            if let layout = value["channels"].string {
+                channelLayout = layout
+                if dialogueBoost.isOn, committedDialogue != nil, layout != committedLayout { commitDialogueBoost() }
+            }
         case "video-params":
             videoParams = value
             updateVideoSize()
         case "seekable": isSeekable = value.bool ?? true
+        case "af":
+            let entry = value.list.first { $0["label"].string == DialogueBoost.label }
+            dialogueGraph = entry?["params"]["graph"].string
         default: break
         }
     }
 
     @ObservationIgnored private var videoParams: PlayerValue = .none
+    /// The graph of the boost as mpv has it in its filter list, nil when it is not there; for the run scripts.
+    @ObservationIgnored private(set) var dialogueGraph: String?
+    /// What mpv said when a command failed, the last twenty, for the run scripts.
+    @ObservationIgnored private(set) var failedCommands: [String] = []
 
     private func updateVideoSize() {
         let width = videoParams["dw"].double ?? 0, height = videoParams["dh"].double ?? 0

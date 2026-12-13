@@ -193,6 +193,93 @@ struct TracksMenu: View {
     }
 }
 
+// MARK: Dialogue Boost
+
+/// The button for Dialogue Boost: lit while it is on, and a panel with the switch and the two sliders.
+struct DialogueBoostButton: View {
+    @Bindable var model: PlayerModel
+
+    var body: some View {
+        let isOn = model.session.dialogueBoost.isOn
+        PlayerButton(symbol: isOn ? "person.wave.2.fill" : "person.wave.2", help: "Dialogue Boost (D)", size: 14, isOn: isOn) {
+            model.showsDialoguePanel.toggle()
+        }
+        .popover(isPresented: $model.showsDialoguePanel, arrowEdge: .top) {
+            DialogueBoostPanel(session: model.session)
+        }
+    }
+}
+
+/// The switch and the sliders of Dialogue Boost. Every change is heard at once.
+struct DialogueBoostPanel: View {
+    let session: PlayerSession
+
+    var body: some View {
+        let boost = session.dialogueBoost
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Dialogue Boost").font(.system(size: 13, weight: .semibold))
+                    Text("Speech you can follow at a low volume").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Toggle("Dialogue Boost", isOn: binding(\.isOn))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+            }
+            Group {
+                slider("Voice", detail: "Raises speech over music and effects", value: binding(\.voice))
+                slider("Even Out Loudness", detail: "Tames shots and explosions, lifts quiet lines", value: binding(\.leveling))
+            }
+            .disabled(!boost.isOn)
+            .opacity(boost.isOn ? 1 : 0.45)
+            Text(verbatim: sourceNote)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(width: 290)
+    }
+
+    private func slider(_ title: String, detail: String, value: Binding<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title).font(.system(size: 12, weight: .medium))
+                Spacer()
+                Text(verbatim: "\(Int((value.wrappedValue * 100).rounded()))%")
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            Slider(value: value, in: 0...1)
+                .controlSize(.small)
+            Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func binding<Value>(_ path: WritableKeyPath<DialogueBoost, Value>) -> Binding<Value> {
+        Binding(
+            get: { session.dialogueBoost[keyPath: path] },
+            set: { value in
+                var boost = session.dialogueBoost
+                boost[keyPath: path] = value
+                session.setDialogueBoost(boost)
+            }
+        )
+    }
+
+    /// What the boost can work with in this file.
+    private var sourceNote: String {
+        guard let count = session.channelCount else { return "Works on the sound as it plays." }
+        switch count {
+        case 1: return "Mono sound: only the loudness is evened out; there is no music beside the voice to lower."
+        case 2: return "Stereo sound: the middle, where voices are mixed, is raised over the sides."
+        default: return "Surround sound: the center channel, which carries the voices, is raised and the rest lowered."
+        }
+    }
+}
+
 // MARK: Video controls
 
 /// The bar at the bottom of the video player.
@@ -247,6 +334,7 @@ struct VideoControlsView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
+                DialogueBoostButton(model: model)
                 SpeedMenu(model: model)
                 TracksMenu(model: model, actions: actions)
                     .padding(.leading, 6)

@@ -51,7 +51,7 @@ final class Player: @unchecked Sendable {
         "time-pos", "duration", "pause", "eof-reached", "idle-active", "volume", "mute", "speed", "loop-file",
         "dwidth", "dheight", "video-params/rotate", "track-list", "metadata", "media-title", "chapter-list",
         "aid", "sid", "vid", "seekable", "file-format", "video-codec", "audio-codec-name", "audio-params",
-        "video-params", "container-fps", "path", "sub-delay", "audio-delay", "ab-loop-a", "ab-loop-b",
+        "video-params", "container-fps", "path", "sub-delay", "audio-delay", "ab-loop-a", "ab-loop-b", "af",
     ]
 
     init(id: Int, client: PlayerClientProtocol) {

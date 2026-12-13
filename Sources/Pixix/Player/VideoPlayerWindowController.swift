@@ -364,7 +364,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
     override func mouseEntered(with event: NSEvent) { showControlsBriefly() }
 
     override func mouseExited(with event: NSEvent) {
-        guard !session.isPaused, !model.showsPlaylist else { return }
+        guard !session.isPaused, !model.showsPlaylist, !model.showsDialoguePanel else { return }
         setControlsVisible(false)
     }
 
@@ -377,7 +377,8 @@ final class VideoPlayerWindowController: PlayerWindowController {
     }
 
     private func hideControlsIfIdle() {
-        guard let window, !session.isPaused, !session.isAtEnd, !model.showsPlaylist, model.current != nil else { return }
+        guard let window, !session.isPaused, !session.isAtEnd, !model.showsPlaylist, !model.showsDialoguePanel,
+              model.current != nil else { return }
         // Not while the pointer rests on the controls.
         let point = window.mouseLocationOutsideOfEventStream
         if controlsHost.frame.contains(point) { return }
@@ -477,6 +478,8 @@ final class VideoPlayerWindowController: PlayerWindowController {
         case 3:                                                           // F
             if isMini { setMini(false) }
             window?.toggleFullScreen(nil)
+        case 2:                                                           // D
+            model.toggleDialogueBoost()
         case 53 where isFullScreen:                                       // Escape
             window?.toggleFullScreen(nil)
         default:
@@ -528,8 +531,13 @@ final class VideoPlayerWindowController: PlayerWindowController {
         }
     }
 
+    @objc func toggleDialogueBoost(_ sender: Any?) { model.toggleDialogueBoost() }
+
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
+        case #selector(toggleDialogueBoost(_:)):
+            menuItem.state = session.dialogueBoost.isOn ? .on : .off
+            return true
         case #selector(saveFrame(_:)):
             return session.videoSize != nil
         case #selector(togglePictureInPicture(_:)):
@@ -689,6 +697,11 @@ final class VideoPlayerWindowController: PlayerWindowController {
         let subtitleItem = NSMenuItem(title: "Subtitles", action: nil, keyEquivalent: "")
         subtitleItem.submenu = submenu
         menu.addItem(subtitleItem)
+        let dialogue = NSMenuItem(title: "Dialogue Boost", action: #selector(toggleDialogueBoost(_:)), keyEquivalent: "d")
+        dialogue.keyEquivalentModifierMask = []
+        dialogue.target = self
+        dialogue.state = session.dialogueBoost.isOn ? .on : .off
+        menu.addItem(dialogue)
         menu.addItem(.separator())
 
         add(isMini ? "Exit Picture in Picture" : "Picture in Picture", #selector(togglePictureInPicture(_:)), "p", [.command, .control])
