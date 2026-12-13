@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- **Dialogue Boost** for films whose speech is quiet and whose shots and explosions are not, watched at night
+  with the volume low. `D`, or the button with a speaking head in the video controls, turns it on. Its panel
+  sets how far the voice is raised over music and effects and how much loud and quiet are evened out, and
+  every change is heard at once, with no pause in the sound. In 5.1 and 7.1 it raises the channel the voices
+  are in; in stereo, the middle of the picture. It belongs to the window and stays on from file to file.
+
 ## 1.0.0
 
 Pixix now plays video and music and records the screen. Pictures, videos and music each have a player of their
