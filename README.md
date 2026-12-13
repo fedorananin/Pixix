@@ -1,11 +1,20 @@
 # Pixix
 
-A fast image viewer and layered editor for macOS. It opens instantly, leaves the Dock when its window closes,
-flips through a folder like Windows 11 Photos, converts and resizes in one dialog, and edits with layers like
-Paint.NET. It can also take screenshots: select a part of the screen, mark it up on the spot, copy or save,
-or record it as a video.
-And it picks colors from anywhere on the screen, under a magnifier. Videos and music play in players of their
-own that take any format: MKV, WebM, AVI and HEVC with either tag as readily as MP4, FLAC and Opus as MP3.
+Pictures, video, music and the screen on a Mac, in one small app:
+
+- **Viewer.** Opens a picture instantly and flips through its folder like Windows 11 Photos. Reads everything
+  macOS can decode, RAW, PSD and JPEG XL included.
+- **Editor.** Layers, text, shapes, arrows, blur and pixelation, like Paint.NET. Converts and resizes in one
+  dialog.
+- **Video player.** Plays MKV, WebM, AVI, MP4, HEVC and the rest through FFmpeg and libmpv, with audio and
+  subtitle tracks, frame stepping, a playlist and Picture in Picture.
+- **Music player.** FLAC, Opus, MP3 and anything else, with covers, the media keys and Now Playing.
+- **Converter.** Turns a video or a song into another format from the player.
+- **Screenshots and screen recording.** Select a part of the screen, mark it up on the spot, copy, save or
+  record it as a video with sound.
+- **Color picker.** Picks a color from anywhere on the screen, under a magnifier, in any notation.
+
+Free and open source under the GNU GPL.
 
 ![Pixix showing a picture](docs/screenshots/viewer.jpg)
 
@@ -74,6 +83,8 @@ them share one instead. A right click on the picture brings up the commands for 
 
 ## Playing video
 
+![The Pixix video player with subtitles above the controls](docs/screenshots/video.jpg)
+
 Pictures, videos and music each have a player of their own. The picture viewer never shows a video, and a video
 never lands in a playlist of pictures. A video opens in its own window, sized to the video, with the controls
 floating over the bottom edge and hiding while it plays. It plays what FFmpeg reads, which is nearly everything:
@@ -82,7 +93,7 @@ hardware where the Mac can. Subtitles inside the file and next to it are picked 
 the subtitles button.
 
 The subtitles button says which sound and which subtitles are on, by the names the file gives them, and a note
-in the window names the track each time it changes. **Settings › General › Video** sets the languages a video
+in the window names the track each time it changes. **Settings › General › Playback** sets the languages a video
 starts with: the sound, and the subtitles or none. Subtitles in the chosen language stay off when the sound is
 already in it, unless that is switched on too. A file without the language plays what it chose itself. While
 the controls are up, the subtitles rise above them.

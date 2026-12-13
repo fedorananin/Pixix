@@ -9,7 +9,7 @@ own. The picture viewer is as it was and opens as fast.
   `hvc1` or the `hev1` tag, through FFmpeg and libmpv. The window is sized to the video and its controls hide
   while it plays. It has the keys of Media Player Classic, full screen, audio tracks and subtitles, and saves a
   frame as a picture (`⌥⌘S`). A right click on the picture has the tracks, Save Frame, Convert and the rest.
-- **Audio and subtitle languages.** Settings › General › Video sets the languages a video starts with. The
+- **Audio and subtitle languages.** Settings › General › Playback sets the languages a video starts with. The
   subtitles button names the sound and the subtitles that are on, also the names some MP4 files keep where
   other players miss them.
 - **Arrows by a share of the film.** `←` and `→` jump 1% of the length, or what Settings › General ›
