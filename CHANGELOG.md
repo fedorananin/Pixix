@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1
+
+- A click on the video controls, the seek bar among them, no longer pauses the video now and then.
+- Clicking and dragging the seek bar is smoother: a click is one seek instead of two, and on a long film it lands
+  on the nearest keyframe, at once, instead of holding the picture for up to a second to find the exact frame.
+- `←` and `→` jump by the same step whether the video plays or is paused. `⌥←` and `⌥→` step one frame, in
+  both.
+
 ## 1.1.0
 
 - **Dialogue Boost** for films whose speech is quiet and whose shots and explosions are not, watched at night
