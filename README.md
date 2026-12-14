@@ -114,11 +114,11 @@ same place next time. A double click, `⌃⌘P` or its button returns the full w
 | Action | How |
 |---|---|
 | Play, pause | `Space`, a click on the picture |
-| Back, forward | `←` `→`: 1% of the length while playing (Settings › General › Playback makes it 2, 5 or 10%, or 5 to 30 seconds), one frame while paused; with `⇧`, 30 seconds; sideways on the trackpad |
+| Back, forward | `←` `→`: 1% of the length (Settings › General › Playback makes it 2, 5 or 10%, or 5 to 30 seconds); with `⇧`, 30 seconds; sideways on the trackpad |
 | Volume | `↑` `↓`, the mouse wheel, up and down on the trackpad |
 | Mute | `M` |
 | Dialogue Boost | `D` |
-| Frame by frame | `,` `.` |
+| Frame by frame | `⌥←` `⌥→`, or `,` `.`, playing or paused; a step while playing stops on that frame |
 | Slower, faster, normal speed | `[` `]` `0` |
 | Previous, next file | `Page Up` `Page Down`, the buttons next to Play |
 | Back to the start | `Home` |

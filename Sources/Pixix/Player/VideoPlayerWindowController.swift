@@ -84,9 +84,11 @@ final class VideoView: NSView {
     // MARK: Mouse
 
     /// A click pauses, as in Media Player Classic; a double click is full screen. The click waits for the
-    /// double-click interval to tell the two apart. Dragging moves the window.
+    /// double-click interval to tell the two apart. Dragging moves the window. A press is remembered until its
+    /// release, and a release without one is ignored.
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control), let menu = onMenu?() {
+            mouseDownEvent = nil
             NSMenu.popUpContextMenu(menu, with: event, for: self)
             return
         }
@@ -106,7 +108,11 @@ final class VideoView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard !dragged, event.clickCount == 1 else { return }
+        // Only the release of a press made here is a click. One that began on the controls over the video and
+        // fell through to it is not, and must not pause.
+        guard let down = mouseDownEvent else { return }
+        mouseDownEvent = nil
+        guard !dragged, event.clickCount == 1, down.clickCount == 1 else { return }
         clickTimer?.invalidate()
         clickTimer = Timer.scheduledTimer(withTimeInterval: NSEvent.doubleClickInterval, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.onClick?() }
@@ -356,6 +362,20 @@ final class VideoPlayerWindowController: PlayerWindowController {
             window.setFrame(frame, display: true, animate: hasSized && window.isVisible && !isUnattendedRun)
         }
         hasSized = true
+    }
+
+    // MARK: For diagnostics
+
+    func revealControlsForDiagnostics() { setControlsVisible(true) }
+
+    /// Where the seek bar's track is, in the window's coordinates.
+    func seekBarFrameForDiagnostics() -> NSRect? {
+        func find(_ view: NSView) -> SeekSliderView? {
+            if let slider = view as? SeekSliderView { return slider }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        guard let slider = find(controlsHost) else { return nil }
+        return slider.convert(slider.bounds, to: nil)
     }
 
     // MARK: Controls coming and going

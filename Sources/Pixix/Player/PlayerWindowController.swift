@@ -134,6 +134,12 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
     /// Keys are read by key code, so they work with any keyboard layout.
     func handleKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        // ⌥← and ⌥→ step a frame, playing or paused.
+        if modifiers == .option, event.keyCode == 123 || event.keyCode == 124 {
+            guard model.kind == .video, session.videoSize != nil else { return true }
+            session.stepFrame(forward: event.keyCode == 124)
+            return true
+        }
         guard modifiers.subtracting(.shift).isEmpty else { return false }
         let shift = modifiers.contains(.shift)
         switch event.keyCode {
@@ -158,13 +164,10 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate, NSMenuItemVa
 
     func handleExtraKey(_ event: NSEvent, shift: Bool) -> Bool { false }
 
-    /// ← and →: a frame while a video is paused, the step of Settings while anything plays, 30 seconds with ⇧.
+    /// ← and →: the step of Settings, playing or paused, 30 seconds with ⇧. A frame is ⌥← and ⌥→, or , and .
     private func arrow(forward: Bool, shift: Bool) {
         let sign: Double = forward ? 1 : -1
         if shift { return model.jump(by: 30 * sign) }
-        if model.kind == .video, session.isPaused || session.isAtEnd, session.videoSize != nil {
-            return session.stepFrame(forward: forward)
-        }
         // A run from the terminal keeps to the standard step, whatever the author set.
         let step = isUnattendedRun ? SeekStep.standard : Settings.shared.seekStep
         model.jump(by: sign * step.seconds(in: session.duration))

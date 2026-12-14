@@ -26,25 +26,30 @@ struct SeekBar: View {
             Text(verbatim: MediaTime.format(model.scrubPosition ?? session.position, showingHoursFor: duration))
                 .monospacedDigit()
                 .frame(minWidth: 44, alignment: .trailing)
-            Slider(
-                value: Binding(
-                    get: { min(model.scrubPosition ?? session.position, max(duration, 0.001)) },
-                    set: { value in
-                        model.scrubPosition = value
-                        // Keyframes while dragging: fast enough to follow the hand. The exact frame on release.
-                        session.seek(to: value, exact: false)
-                    }
-                ),
-                in: 0...max(duration, 0.001),
-                onEditingChanged: { editing in
-                    if !editing, let target = model.scrubPosition {
-                        session.seek(to: target, exact: true)
-                        model.scrubPosition = nil
-                    }
+            SeekSlider(
+                value: min(model.scrubPosition ?? session.position, duration),
+                maximum: duration,
+                isEnabled: duration > 0 && session.isSeekable
+            ) { phase, secondsPerPoint in
+                // A click is one seek, at once, and a drag goes by keyframes to follow the hand. Where the hand
+                // lands is a keyframe too when a point of the bar is a second or more of the file: mpv finds the
+                // exact frame by decoding from the keyframe before it, which takes up to a second with keyframes
+                // ten seconds apart, and the picture stands still meanwhile. A keyframe is at most a few points
+                // off on a bar like that. On a short file, where a second is plain to see, the seek is exact.
+                let exact = secondsPerPoint < 1
+                switch phase {
+                case let .pressed(value):
+                    model.scrubPosition = value
+                    session.seek(to: value, exact: exact)
+                case let .dragged(value):
+                    model.scrubPosition = value
+                    session.seek(to: value, exact: false)
+                case let .released(value, moved):
+                    if moved { session.seek(to: value, exact: exact) }
+                    model.scrubPosition = nil
                 }
-            )
-            .controlSize(.small)
-            .disabled(duration <= 0 || !session.isSeekable)
+            }
+            .frame(height: 20)
             Text(verbatim: MediaTime.format(duration, showingHoursFor: duration))
                 .monospacedDigit()
                 .frame(minWidth: 44, alignment: .leading)
@@ -52,6 +57,138 @@ struct SeekBar: View {
         .font(.system(size: 11, weight: .medium))
         .foregroundStyle(.white.opacity(0.85))
     }
+}
+
+/// What the hand does to the seek bar.
+enum SeekPhase {
+    case pressed(Double)
+    case dragged(Double)
+    /// `moved` is false for a plain click, which was already seeked to when it was pressed.
+    case released(Double, moved: Bool)
+}
+
+/// The track and knob of the seek bar, an AppKit view that follows the mouse itself from press to release.
+///
+/// SwiftUI's `Slider` lost a release now and then while mpv was busy seeking: the slider never ended its drag,
+/// so the exact seek never went out, and the release fell through to the video under the controls, which took
+/// it for a click and paused. A tracking loop of our own takes every event up to the release.
+struct SeekSlider: NSViewRepresentable {
+    var value: Double
+    var maximum: Double
+    var isEnabled: Bool
+    /// What the hand did, and how much of the file a point of the bar is.
+    var onChange: (SeekPhase, _ secondsPerPoint: Double) -> Void
+
+    func makeNSView(context: Context) -> SeekSliderView {
+        let view = SeekSliderView()
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: SeekSliderView, context: Context) {
+        view.onChange = onChange
+        view.maximum = maximum
+        view.isEnabled = isEnabled
+        // While the hand holds the knob, the view shows where the hand is, not what the player last said.
+        if !view.isTracking { view.value = value }
+    }
+}
+
+final class SeekSliderView: NSView {
+    var value: Double = 0 { didSet { if value != oldValue { needsDisplay = true } } }
+    var maximum: Double = 0 { didSet { if maximum != oldValue { needsDisplay = true } } }
+    var isEnabled = true { didSet { if isEnabled != oldValue { needsDisplay = true } } }
+    var onChange: ((SeekPhase, Double) -> Void)?
+    private(set) var isTracking = false
+
+    private static let knob = CGSize(width: 20, height: 13)
+    private static let trackHeight: CGFloat = 3
+    /// How far the hand must go before a press becomes a drag; a click always shakes a little.
+    private static let dragThreshold: CGFloat = 3
+
+    override var isFlipped: Bool { true }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 20) }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    /// The span the knob's center travels.
+    private var span: (start: CGFloat, length: CGFloat) {
+        let start = Self.knob.width / 2
+        return (start, max(1, bounds.width - Self.knob.width))
+    }
+
+    private func value(at x: CGFloat) -> Double {
+        guard maximum > 0 else { return 0 }
+        let share = min(1, max(0, (x - span.start) / span.length))
+        return Double(share) * maximum
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let alpha: CGFloat = isEnabled ? 1 : 0.4
+        let midY = bounds.midY
+        let track = NSRect(x: span.start, y: midY - Self.trackHeight / 2, width: span.length, height: Self.trackHeight)
+        NSColor(white: 1, alpha: 0.25 * alpha).setFill()
+        NSBezierPath(roundedRect: track, xRadius: Self.trackHeight / 2, yRadius: Self.trackHeight / 2).fill()
+        let share = maximum > 0 ? CGFloat(min(1, max(0, value / maximum))) : 0
+        let x = span.start + span.length * share
+        var filled = track
+        filled.size.width = x - track.minX
+        NSColor(white: 1, alpha: 0.75 * alpha).setFill()
+        NSBezierPath(roundedRect: filled, xRadius: Self.trackHeight / 2, yRadius: Self.trackHeight / 2).fill()
+        guard isEnabled else { return }
+        let knob = NSRect(x: x - Self.knob.width / 2, y: midY - Self.knob.height / 2, width: Self.knob.width, height: Self.knob.height)
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor(white: 0, alpha: 0.35)
+        shadow.shadowBlurRadius = 2
+        shadow.shadowOffset = NSSize(width: 0, height: -0.5)
+        shadow.set()
+        NSColor.white.setFill()
+        NSBezierPath(roundedRect: knob, xRadius: Self.knob.height / 2, yRadius: Self.knob.height / 2).fill()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        // Taken even when disabled, so that a press on the bar never reaches the video under it.
+        guard isEnabled, maximum > 0, let window else { return }
+        let startX = convert(event.locationInWindow, from: nil).x
+        isTracking = true
+        defer { isTracking = false }
+        show(value(at: startX))
+        report(.pressed(value))
+        var moved = false
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let x = convert(next.locationInWindow, from: nil).x
+            if !moved, abs(x - startX) >= Self.dragThreshold { moved = true }
+            if next.type == .leftMouseUp {
+                if moved { show(value(at: x)) }
+                report(.released(value, moved: moved))
+                return
+            }
+            guard moved else { continue }
+            let target = value(at: x)
+            guard target != value else { continue }
+            show(target)
+            report(.dragged(target))
+        }
+    }
+
+    private func report(_ phase: SeekPhase) {
+        onChange?(phase, maximum / Double(span.length))
+    }
+
+    private func show(_ newValue: Double) {
+        value = newValue
+        displayIfNeeded()
+    }
+
+    // MARK: Accessibility
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .slider }
+    override func accessibilityLabel() -> String? { "Position" }
+    override func accessibilityValue() -> Any? { MediaTime.format(value, showingHoursFor: maximum) }
+    override func isAccessibilityEnabled() -> Bool { isEnabled }
 }
 
 /// A plain round-ish button with a symbol, for dark controls.

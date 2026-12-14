@@ -361,7 +361,7 @@ struct SettingsView: View {
             Picker("← and → jump by", selection: $model.seekStep) {
                 ForEach(SeekStep.choices, id: \.self) { Text(verbatim: $0.title).tag($0) }
             }
-            note("While a video is paused they step one frame. With ⇧ they jump 30 seconds.")
+            note("With ⇧ they jump 30 seconds; with ⌥, one frame.")
             Picker("Audio", selection: $model.audioLanguage) {
                 Text("As the file says").tag("")
                 Divider()

@@ -4,8 +4,9 @@ import PixixMedia
 /// Scripted scenarios for the players, run with `--snapshot out.png --demo <name> movie.mp4`. Each prints what
 /// happened and calls `done` when the window is ready to be photographed. The run plays no sound.
 ///
-/// `video` plays for a moment and prints the state; `video-keys` presses Space, the arrows, `.` and `]` and
-/// prints what each did; `video-folder` steps through the folder with Next; `video-playlist` adds the other
+/// `video` plays for a moment and prints the state; `video-keys` presses Space, the arrows with and without ⌥,
+/// `.` and `]` and prints what each did; `video-seekbar` clicks the controls and the seek bar and drags it, and
+/// prints whether anything paused and how evenly the frames came after; `video-folder` steps through the folder with Next; `video-playlist` adds the other
 /// videos of the folder to the playlist, shows it and plays on through it; `video-crash` kills the player
 /// service and starts again where it was.
 extension PlayerWindowController {
@@ -30,8 +31,9 @@ extension PlayerWindowController {
             }
         case "video-keys":
             let presses: [(String, UInt16, NSEvent.ModifierFlags)] = [
-                ("Space", 49, []), ("→ paused", 124, []), ("→ paused", 124, []), ("← paused", 123, []),
-                ("Space", 49, []), ("→", 124, []), ("⇧→", 124, .shift), ("←", 123, []),
+                ("Space", 49, []), ("→ paused", 124, []), ("⌥→ paused", 124, .option), ("⌥→ paused", 124, .option),
+                ("⌥← paused", 123, .option), ("Space", 49, []), ("→", 124, []), ("⌥→ playing", 124, .option),
+                ("Space", 49, []), ("⇧→", 124, .shift), ("←", 123, []),
                 ("↓", 125, []), ("↓", 125, []), ("M", 46, []), ("]", 30, []), (".", 47, []), ("Home", 115, []),
             ]
             func press(_ index: Int) {
@@ -39,7 +41,7 @@ extension PlayerWindowController {
                 let (label, code, modifiers) = presses[index]
                 send(keyCode: code, modifiers: modifiers)
                 after(0.5) { [self] in
-                    print(String(format: "%@ → %@ at %.2f s, volume %.0f%@, speed %gx", label,
+                    print(String(format: "%@ → %@ at %.3f s, volume %.0f%@, speed %gx", label,
                                  session.isPaused ? "paused" : "playing", session.position, session.volume,
                                  session.isMuted ? " (muted)" : "", session.speed))
                     press(index + 1)
@@ -82,6 +84,64 @@ extension PlayerWindowController {
                         done()
                     }
                 }
+            }
+        case "video-seekbar":
+            // The seek bar as a hand uses it: clicks on empty places of the controls, which must not pause, then
+            // four clicks in a row on the bar and a drag along it, then the frames that follow, which must come
+            // evenly from where the drag let go. Run it on a long file with keyframes far apart.
+            guard let video = self as? VideoPlayerWindowController, let window = video.window else { return done() }
+            after(1.0) { [self] in
+                video.revealControlsForDiagnostics()
+                window.contentView?.layoutSubtreeIfNeeded()
+                guard let bar = video.seekBarFrameForDiagnostics() else {
+                    print("no seek bar")
+                    return done()
+                }
+                let hit = window.contentView?.hitTest(NSPoint(x: bar.midX, y: bar.midY))
+                print("the bar's middle belongs to \(hit.map { String(describing: type(of: $0)) } ?? "nothing")")
+                let x = { (share: Double) in bar.minX + bar.width * share }
+                let places: [(String, NSPoint)] = [
+                    ("between the buttons", NSPoint(x: bar.midX - 100, y: bar.minY - 18)),
+                    ("the padding", NSPoint(x: bar.minX - 60, y: bar.maxY + 6)),
+                ]
+                let shares = [0.2, 0.7, 0.4, 0.55]
+                @MainActor func finish() {
+                    // A drag from a quarter to a third, then the frames after it.
+                    sendDrag(from: NSPoint(x: x(0.25), y: bar.midY), to: NSPoint(x: x(0.33), y: bar.midY))
+                    print(String(format: "drag to 33%% → %@ at %.2f s, the bar %@", session.isPaused ? "paused" : "playing",
+                                 session.position, model.scrubPosition == nil ? "let go" : "still held"))
+                    let start = session.position
+                    FrameRouter.shared.startCounting(player: session.id)
+                    after(3.0) { [self] in
+                        let times = FrameRouter.shared.stopCounting(player: session.id)
+                        let gaps = zip(times.dropFirst(), times).map { ($0 - $1) * 1000 }
+                        let nominal = 1000 / (session.frameRate ?? 60)
+                        // The seek itself is the first gap; what matters is what comes after it.
+                        let after = gaps.drop { $0 > nominal * 1.5 }.dropFirst()
+                        print(String(format: "%d frames in the 3 s after the drag from %.2f s; first gap %.0f ms, then %d gaps over 1.5 frames, longest %.1f ms",
+                                     times.count, start, gaps.first ?? 0, after.filter { $0 > nominal * 1.5 }.count, after.max() ?? 0))
+                        if ProcessInfo.processInfo.environment["PIXIX_FRAME_GAPS"] != nil, let first = times.first {
+                            print("frames, ms from the release: " + times.enumerated().compactMap { index, time in
+                                index == 0 || (time - times[index - 1]) * 1000 > nominal * 1.5 ? String(format: "%.0f", (time - first) * 1000) : nil
+                            }.joined(separator: " "))
+                        }
+                        printState("after the drag")
+                        done()
+                    }
+                }
+                @MainActor func click(_ index: Int) {
+                    guard index < places.count + shares.count else { return finish() }
+                    let onBar = index >= places.count
+                    sendClick(at: onBar ? NSPoint(x: x(shares[index - places.count]), y: bar.midY) : places[index].1)
+                    // On the bar a hand clicks again soon; elsewhere, wait out the double-click interval.
+                    after(onBar ? 0.3 : NSEvent.doubleClickInterval + 0.3) { [self] in
+                        let label = onBar ? String(format: "%.0f%% of the bar", shares[index - places.count] * 100) : places[index].0
+                        print(String(format: "click on %@ → %@ at %.2f s", label, session.isPaused ? "paused" : "playing", session.position))
+                        if session.isPaused { session.setPaused(false) }
+                        click(index + 1)
+                    }
+                }
+                click(0)
             }
         case "video-smooth":
             // Counts the frames that reach the window over five seconds of playback and how evenly they come.
@@ -409,6 +469,36 @@ extension PlayerWindowController {
         if !session.metadata.isEmpty {
             print("metadata: \(session.metadata.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", "))")
         }
+    }
+
+    /// A click as the window gets it from the hand: the release waits in the queue, for a control that tracks
+    /// the mouse in a loop of its own to take.
+    private func sendClick(at point: NSPoint) {
+        guard let window else { return }
+        func event(_ type: NSEvent.EventType) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
+        NSApp.postEvent(up, atStart: false)
+        window.sendEvent(down)
+    }
+
+    /// A press, a few moves and a release, queued for the bar's tracking loop.
+    private func sendDrag(from start: NSPoint, to end: NSPoint) {
+        guard let window else { return }
+        func event(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        for step in 1...5 {
+            let share = Double(step) / 5
+            let point = NSPoint(x: start.x + (end.x - start.x) * share, y: start.y)
+            if let drag = event(.leftMouseDragged, point) { NSApp.postEvent(drag, atStart: false) }
+        }
+        guard let down = event(.leftMouseDown, start), let up = event(.leftMouseUp, end) else { return }
+        NSApp.postEvent(up, atStart: false)
+        window.sendEvent(down)
     }
 
     private func send(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) {
