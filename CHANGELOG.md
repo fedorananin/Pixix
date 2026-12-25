@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2
+
+- A click on an empty place of the video controls or the playlist does nothing. It used to pass through to the
+  video and pause it or play it on.
+
 ## 1.1.1
 
 - A click on the video controls, the seek bar among them, no longer pauses the video now and then.
