@@ -6,7 +6,8 @@ import PixixMedia
 ///
 /// `video` plays for a moment and prints the state; `video-keys` presses Space, the arrows with and without ⌥,
 /// `.` and `]` and prints what each did; `video-seekbar` clicks the controls and the seek bar and drags it, and
-/// prints whether anything paused and how evenly the frames came after; `video-folder` steps through the folder with Next; `video-playlist` adds the other
+/// prints whether anything paused and how evenly the frames came after; `video-misses` clicks where the controls
+/// and the playlist have no button; `video-folder` steps through the folder with Next; `video-playlist` adds the other
 /// videos of the folder to the playlist, shows it and plays on through it; `video-crash` kills the player
 /// service and starts again where it was.
 extension PlayerWindowController {
@@ -86,8 +87,7 @@ extension PlayerWindowController {
                 }
             }
         case "video-seekbar":
-            // The seek bar as a hand uses it: clicks on empty places of the controls, which must not pause, then
-            // four clicks in a row on the bar and a drag along it, then the frames that follow, which must come
+            // The seek bar as a hand uses it: four clicks in a row on the bar and a drag along it, then the frames that follow, which must come
             // evenly from where the drag let go. Run it on a long file with keyframes far apart.
             guard let video = self as? VideoPlayerWindowController, let window = video.window else { return done() }
             after(1.0) { [self] in
@@ -100,10 +100,6 @@ extension PlayerWindowController {
                 let hit = window.contentView?.hitTest(NSPoint(x: bar.midX, y: bar.midY))
                 print("the bar's middle belongs to \(hit.map { String(describing: type(of: $0)) } ?? "nothing")")
                 let x = { (share: Double) in bar.minX + bar.width * share }
-                let places: [(String, NSPoint)] = [
-                    ("between the buttons", NSPoint(x: bar.midX - 100, y: bar.minY - 18)),
-                    ("the padding", NSPoint(x: bar.minX - 60, y: bar.maxY + 6)),
-                ]
                 let shares = [0.2, 0.7, 0.4, 0.55]
                 @MainActor func finish() {
                     // A drag from a quarter to a third, then the frames after it.
@@ -130,18 +126,57 @@ extension PlayerWindowController {
                     }
                 }
                 @MainActor func click(_ index: Int) {
-                    guard index < places.count + shares.count else { return finish() }
-                    let onBar = index >= places.count
-                    sendClick(at: onBar ? NSPoint(x: x(shares[index - places.count]), y: bar.midY) : places[index].1)
-                    // On the bar a hand clicks again soon; elsewhere, wait out the double-click interval.
-                    after(onBar ? 0.3 : NSEvent.doubleClickInterval + 0.3) { [self] in
-                        let label = onBar ? String(format: "%.0f%% of the bar", shares[index - places.count] * 100) : places[index].0
-                        print(String(format: "click on %@ → %@ at %.2f s", label, session.isPaused ? "paused" : "playing", session.position))
+                    guard index < shares.count else { return finish() }
+                    sendClick(at: NSPoint(x: x(shares[index]), y: bar.midY))
+                    after(0.3) { [self] in
+                        print(String(format: "click on %.0f%% of the bar → %@ at %.2f s", shares[index] * 100,
+                                     session.isPaused ? "paused" : "playing", session.position))
                         if session.isPaused { session.setPaused(false) }
                         click(index + 1)
                     }
                 }
                 click(0)
+            }
+        case "video-misses":
+            // Clicks that miss every button of the controls and the playlist, which must do nothing, in the window
+            // and in Picture in Picture; then Play and the video itself, which must pause.
+            guard let video = self as? VideoPlayerWindowController else { return done() }
+            @MainActor func run(_ places: [(String, NSPoint, Bool)], then next: @escaping @MainActor () -> Void) {
+                guard let (label, point, pauses) = places.first else { return next() }
+                // A button takes the first click, and only through the window.
+                if label == "Play" { sendClick(at: point) } else { pressView(at: point) }
+                after(NSEvent.doubleClickInterval + 0.2) { [self] in
+                    let right = session.isPaused == pauses
+                    print("\(right ? "ok" : "WRONG"): click on \(label) → \(session.isPaused ? "paused" : "playing")")
+                    session.setPaused(false)
+                    after(0.1) { run(Array(places.dropFirst()), then: next) }
+                }
+            }
+            after(1.0) { [self] in
+                video.revealControlsForDiagnostics()
+                model.showsPlaylist = true
+                after(0.4) { [self] in
+                    let (bar, list) = video.panelFramesForDiagnostics()
+                    run([
+                        ("the empty middle of the controls", NSPoint(x: bar.midX, y: bar.minY + 21), false),
+                        ("the gap under the seek bar", NSPoint(x: bar.midX, y: bar.minY + 39), false),
+                        ("the left edge of the controls", NSPoint(x: bar.minX + 4, y: bar.midY), false),
+                        ("the bottom edge of the controls", NSPoint(x: bar.midX, y: bar.minY + 2), false),
+                        ("the heading of the playlist", NSPoint(x: list.midX, y: list.maxY - 50), false),
+                        ("the foot of the playlist", NSPoint(x: list.midX, y: list.minY + 14), false),
+                        ("Play", NSPoint(x: bar.minX + 64, y: bar.minY + 22), true),
+                        ("the video", NSPoint(x: bar.midX, y: bar.maxY + 100), true),
+                    ]) { [self] in
+                        video.togglePictureInPicture(nil)
+                        after(0.6) {
+                            let bar = video.panelFramesForDiagnostics().controls
+                            run([
+                                ("the controls of Picture in Picture", NSPoint(x: bar.midX, y: bar.minY + 18), false),
+                                ("the video of Picture in Picture", NSPoint(x: bar.midX, y: bar.maxY + 40), true),
+                            ], then: done)
+                        }
+                    }
+                }
             }
         case "video-smooth":
             // Counts the frames that reach the window over five seconds of playback and how evenly they come.
@@ -482,6 +517,22 @@ extension PlayerWindowController {
         guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
         NSApp.postEvent(up, atStart: false)
         window.sendEvent(down)
+    }
+
+    /// A click given to the view under the point itself. A scripted window is never the key one, and in such a
+    /// window AppKit drops a press on a view that does not accept the first click, as the controls do not.
+    private func pressView(at point: NSPoint) {
+        guard let window, let content = window.contentView,
+              let hit = content.hitTest(content.superview?.convert(point, from: nil) ?? point) else { return }
+        func event(_ type: NSEvent.EventType) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        guard let down = event(.leftMouseDown) else { return }
+        hit.mouseDown(with: down)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            MainActor.assumeIsolated { if let up = event(.leftMouseUp) { hit.mouseUp(with: up) } }
+        }
     }
 
     /// A press, a few moves and a release, queued for the bar's tracking loop.

@@ -128,12 +128,53 @@ final class VideoView: NSView {
     }
 }
 
+/// Lies between the video and what floats over it, the controls or the playlist, and takes the presses they do
+/// not use. A hosting view hands a press that hit no button on to the view behind it, and with the video there a
+/// click that missed a button paused. A click here does nothing. A drag still moves the window, and the wheel
+/// and the right-click menu work as they do over the video.
+final class PanelBackdrop: NSView {
+    private weak var video: VideoView?
+    private var mouseDownEvent: NSEvent?
+
+    init(over video: VideoView) {
+        self.video = video
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseDownEvent = nil
+        if event.modifierFlags.contains(.control), let menu = video?.onMenu?() {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+            return
+        }
+        mouseDownEvent = event
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let down = mouseDownEvent, window?.styleMask.contains(.fullScreen) == false else { return }
+        mouseDownEvent = nil
+        window?.performDrag(with: down)
+    }
+
+    override func mouseUp(with event: NSEvent) { mouseDownEvent = nil }
+    override func scrollWheel(with event: NSEvent) { video?.scrollWheel(with: event) }
+    override func menu(for event: NSEvent) -> NSMenu? { video?.menu(for: event) }
+}
+
 /// The video player: the picture fills the window, the controls float over its bottom edge and go away
 /// while it plays, and the playlist slides over its right side.
 final class VideoPlayerWindowController: PlayerWindowController {
     private let videoView = VideoView()
     private var controlsHost: NSHostingView<AnyView>!
     private var playlistHost: NSHostingView<AnyView>!
+    private lazy var controlsBackdrop = PanelBackdrop(over: videoView)
+    private lazy var playlistBackdrop = PanelBackdrop(over: videoView)
     private var messageHost: NSHostingView<AnyView>!
     private var flashHost: NSHostingView<AnyView>!
     private var controlsTrailing: NSLayoutConstraint!
@@ -202,7 +243,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
         playlistHost = NSHostingView(rootView: AnyView(PlaylistView(model: model, actions: self).environment(\.colorScheme, .dark)))
         messageHost = NSHostingView(rootView: AnyView(EmptyView()))
         flashHost = NSHostingView(rootView: AnyView(FlashView(model: model)))
-        for view in [messageHost, flashHost, controlsHost, playlistHost] as [NSView] {
+        for view in [messageHost, flashHost, controlsBackdrop, controlsHost, playlistBackdrop, playlistHost] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
@@ -253,6 +294,15 @@ final class VideoPlayerWindowController: PlayerWindowController {
             playlistHost.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             playlistHost.widthAnchor.constraint(equalToConstant: 300),
 
+            controlsBackdrop.leadingAnchor.constraint(equalTo: controlsHost.leadingAnchor),
+            controlsBackdrop.trailingAnchor.constraint(equalTo: controlsHost.trailingAnchor),
+            controlsBackdrop.topAnchor.constraint(equalTo: controlsHost.topAnchor),
+            controlsBackdrop.bottomAnchor.constraint(equalTo: controlsHost.bottomAnchor),
+            playlistBackdrop.leadingAnchor.constraint(equalTo: playlistHost.leadingAnchor),
+            playlistBackdrop.trailingAnchor.constraint(equalTo: playlistHost.trailingAnchor),
+            playlistBackdrop.topAnchor.constraint(equalTo: playlistHost.topAnchor),
+            playlistBackdrop.bottomAnchor.constraint(equalTo: playlistHost.bottomAnchor),
+
             messageHost.centerXAnchor.constraint(equalTo: videoView.centerXAnchor),
             messageHost.centerYAnchor.constraint(equalTo: videoView.centerYAnchor),
             flashHost.centerXAnchor.constraint(equalTo: videoView.centerXAnchor),
@@ -275,6 +325,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
             guard let self else { return }
             let showsPlaylist = model.showsPlaylist
             playlistHost.isHidden = !showsPlaylist
+            playlistBackdrop.isHidden = !showsPlaylist
             controlsTrailing.constant = showsPlaylist ? -312 : -12
             titleTrailing.constant = showsPlaylist ? -300 : 0
             videoView.videoSize = session.videoSize
@@ -367,6 +418,11 @@ final class VideoPlayerWindowController: PlayerWindowController {
     // MARK: For diagnostics
 
     func revealControlsForDiagnostics() { setControlsVisible(true) }
+
+    /// Where the controls and the playlist are, in the window's coordinates.
+    func panelFramesForDiagnostics() -> (controls: NSRect, playlist: NSRect) {
+        (controlsHost.convert(controlsHost.bounds, to: nil), playlistHost.convert(playlistHost.bounds, to: nil))
+    }
 
     /// Where the seek bar's track is, in the window's coordinates.
     func seekBarFrameForDiagnostics() -> NSRect? {
