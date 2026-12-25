@@ -180,7 +180,7 @@ final class VideoPlayerWindowController: PlayerWindowController {
     private var controlsTrailing: NSLayoutConstraint!
     /// The window's title, drawn by the window itself over the middle of the picture beside the playlist; the
     /// system would center it over the whole width, under the list.
-    private let titleLabel = NSTextField(labelWithString: "Pixix")
+    private let titleLabel = VideoTitleView()
     private var titleTrailing: NSLayoutConstraint!
     private var hideTimer: Timer?
     private var hasSized = false
@@ -250,10 +250,6 @@ final class VideoPlayerWindowController: PlayerWindowController {
         playlistHost.wantsLayer = true
 
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.font = .titleBarFont(ofSize: NSFont.systemFontSize)
-        titleLabel.textColor = NSColor(white: 1, alpha: 0.85)
-        titleLabel.lineBreakMode = .byTruncatingMiddle
-        titleLabel.alignment = .center
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         content.addSubview(titleLabel)
         // The band of the title bar: from the top of the window to where the safe area starts.
@@ -800,5 +796,64 @@ final class VideoPlayerWindowController: PlayerWindowController {
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: bitmap)
         try? bitmap.representation(using: .png, properties: [:])?.write(to: url)
+    }
+}
+
+/// The name of the video over the picture: white, with a thin dark outline and a soft shadow, so that it reads
+/// over a bright scene as well. A text field can only stroke over its letters, which makes them thinner; here
+/// the outline is drawn first and the letters on top of it.
+private final class VideoTitleView: NSView {
+    var stringValue = "Pixix" {
+        didSet {
+            guard stringValue != oldValue else { return }
+            setAccessibilityValue(stringValue)
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    private static let font = NSFont.titleBarFont(ofSize: NSFont.systemFontSize)
+    /// How far the outline reaches out of the letters, in points.
+    private static let outline: CGFloat = 0.75
+    /// Room around the text for the outline.
+    private static let margin: CGFloat = 2
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor(white: 0, alpha: 0.9)
+        shadow.shadowBlurRadius = 3
+        shadow.shadowOffset = NSSize(width: 0, height: -0.5)
+        self.shadow = shadow
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityValue(stringValue)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private func text(_ attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        style.lineBreakMode = .byTruncatingMiddle
+        return NSAttributedString(
+            string: stringValue, attributes: attributes.merging([.font: Self.font, .paragraphStyle: style]) { $1 }
+        )
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let size = text([:]).size()
+        return NSSize(width: ceil(size.width) + 2 * Self.margin, height: ceil(size.height) + 2 * Self.margin)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let area = bounds.insetBy(dx: Self.margin, dy: Self.margin)
+        NSGraphicsContext.current?.cgContext.setLineJoin(.round)
+        // The width is in percent of the font size, and half of the stroke lies under the letters.
+        let width = 2 * Self.outline / Self.font.pointSize * 100
+        text([.strokeWidth: width, .strokeColor: NSColor(white: 0, alpha: 0.75)]).draw(in: area)
+        text([.foregroundColor: NSColor.white]).draw(in: area)
     }
 }
