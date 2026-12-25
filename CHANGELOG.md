@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3
+
+- The name of the video at the top of the window has a thin dark outline and a soft shadow, so it can be
+  read over a bright scene.
+
 ## 1.1.2
 
 - A click on an empty place of the video controls or the playlist does nothing. It used to pass through to the
